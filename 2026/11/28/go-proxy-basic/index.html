@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="开发时，经常会遇到几类与网络有关的需求：终端工具需要通过公司的统一出口访问服务，某台机器无法直接连接目标，或者调试接口时需要查看实际发出的请求、响应。代理就是放在应用和目标之间、代为连接与转发的一层服务。但这些需求并不需要同一种代理。统一出口主要关心连接能否转发，接口调试需要读取 HTTP 内容，而按域名选择不同出口，又涉及 DNS 和路由规则。先分清这些用途，再看 HTTP、HTTPS、SOCK">
+<meta property="og:type" content="article">
+<meta property="og:title" content="HTTP、HTTPS 与 SOCKS 代理基础">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/11/28/go-proxy-basic/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="开发时，经常会遇到几类与网络有关的需求：终端工具需要通过公司的统一出口访问服务，某台机器无法直接连接目标，或者调试接口时需要查看实际发出的请求、响应。代理就是放在应用和目标之间、代为连接与转发的一层服务。但这些需求并不需要同一种代理。统一出口主要关心连接能否转发，接口调试需要读取 HTTP 内容，而按域名选择不同出口，又涉及 DNS 和路由规则。先分清这些用途，再看 HTTP、HTTPS、SOCK">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-28T05:11:28.000Z">
+<meta property="article:modified_time" content="2026-11-30T05:14:04.175Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="proxy">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/11/28/go-proxy-basic/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>HTTP、HTTPS 与 SOCKS 代理基础 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/11/28/go-proxy-basic/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          HTTP、HTTPS 与 SOCKS 代理基础
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-11-28 13:11:28" itemprop="dateCreated datePublished" datetime="2026-11-28T13:11:28+08:00">2026-11-28</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/%E5%90%8E%E7%AB%AF/" itemprop="url" rel="index"><span itemprop="name">后端</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>开发时，经常会遇到几类与网络有关的需求：终端工具需要通过公司的统一出口访问服务，某台机器无法直接连接目标，或者调试接口时需要查看实际发出的请求、响应。代理就是放在应用和目标之间、代为连接与转发的一层服务。但这些需求并不需要同一种代理。统一出口主要关心连接能否转发，接口调试需要读取 HTTP 内容，而按域名选择不同出口，又涉及 DNS 和路由规则。先分清这些用途，再看 HTTP、HTTPS、SOCKS、CONNECT 和环境变量，配置就容易理解了。</p>
+<span id="more"></span>
+<p>本文先介绍这些概念，再从功能和场景比较 Go 生态中常见的代理项目，包括抓包工具、可嵌入的代理库，以及能够直接部署的代理服务和网络核心。</p>
+<h2 id="代理的作用"><a class="markdownIt-Anchor" href="#代理的作用"></a> 代理的作用</h2>
+<p>代理通常出现在下面几类场景：</p>
+<ul>
+<li><strong>统一网络出口</strong>：应用先连接指定代理，由代理访问外部服务，便于统一配置认证和访问规则。</li>
+<li><strong>网络中转</strong>：应用无法直接连接目标，但代理所在的网络可以访问目标。</li>
+<li><strong>接口调试</strong>：在客户端与服务端之间观察请求、响应，必要时修改内容，复现异常情况。</li>
+<li><strong>流量分流</strong>：部分域名直连，部分走代理，或根据地址、进程等条件选择出口。</li>
+</ul>
+<p>应用采用显式代理时，通常先连接代理，由代理再连接目标。原来客户端到目标的直接连接，就变成了两段：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">直接访问：</span><br><span class="line">[客户端] --------------------------&gt; [目标服务器]</span><br><span class="line"></span><br><span class="line">通过代理：</span><br><span class="line">[客户端] --------&gt; [代理服务器] ----&gt; [目标服务器]</span><br><span class="line">           第一段               第二段</span><br></pre></td></tr></table></figure>
+<p>需要分别考虑两件事：客户端用什么协议连接代理，代理怎样处理后续数据。代理可以解析 HTTP 消息，也可以仅转发字节；可以终止 TLS，也可以让客户端与目标保持端到端 TLS。</p>
+<table>
+<thead>
+<tr>
+<th>概念</th>
+<th>决定的内容</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>目标协议</td>
+<td>最终访问什么服务</td>
+<td><code>https://example.com</code></td>
+</tr>
+<tr>
+<td>代理协议</td>
+<td>客户端怎样连接代理</td>
+<td><code>http://proxy:8080</code>、<code>socks5://proxy:1080</code></td>
+</tr>
+<tr>
+<td>转发方式</td>
+<td>处理 HTTP 消息，还是建立隧道</td>
+<td>普通转发、CONNECT</td>
+</tr>
+<tr>
+<td>TLS 处理</td>
+<td>是否解密目标 HTTPS</td>
+<td>透传、MITM</td>
+</tr>
+</tbody>
+</table>
+<p><strong>本文主要讨论客户端主动配置的正向代理。网站前面的 Nginx 等入口通常属于反向代理</strong>：用户访问网站入口，由入口选择后端，用户一般不需要设置 <code>http_proxy</code>。</p>
+<p>“HTTP 代理”中的 HTTP，指客户端与代理交谈时使用的协议，不限定目标网站必须是 HTTP。同一台 HTTP 代理通常既能转发 HTTP 网站的请求，也能通过 CONNECT 隧道承载到 HTTPS 网站的连接。</p>
+<p>下面依次说明三个场景：通过明文 HTTP 代理访问 HTTP 网站，通过同一代理访问 HTTPS 网站，以及给客户端到代理这一段连接也加上 TLS。</p>
+<h2 id="http-网站的转发"><a class="markdownIt-Anchor" href="#http-网站的转发"></a> HTTP 网站的转发</h2>
+<p>先看最简单的组合：<strong>目标是 <code>http://example.com</code>，代理是 <code>http://127.0.0.1:8080</code></strong>。客户端以明文 HTTP 连接代理，代理再以明文 HTTP 请求目标网站，两段都没有 TLS。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">curl -x http://127.0.0.1:8080 http://example.com/products?page=1</span><br></pre></td></tr></table></figure>
+<p>命令中 <code>-x</code> 后面是代理地址，最后一个 URL 才是目标网站地址。</p>
+<h3 id="普通转发"><a class="markdownIt-Anchor" href="#普通转发"></a> 普通转发</h3>
+<p>客户端直接访问这个 HTTP 网站时，HTTP/1.1 请求行通常只包含路径：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">GET</span> <span class="string">/products?page=1</span> <span class="meta">HTTP/1.1</span></span><br><span class="line"><span class="attribute">Host</span><span class="punctuation">: </span>example.com</span><br></pre></td></tr></table></figure>
+<p>HTTP 代理要知道目标在哪里，<strong>因此普通转发请求采用包含完整 URL 的请求目标，即 absolute-form</strong>：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">GET</span> <span class="string">http://example.com/products?page=1</span> <span class="meta">HTTP/1.1</span></span><br><span class="line"><span class="attribute">Host</span><span class="punctuation">: </span>example.com</span><br></pre></td></tr></table></figure>
+<p>代理解析 URL，连接 <code>example.com:80</code>，再向目标发送请求，收到响应后转给客户端。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">[客户端]                      [HTTP 代理]                [HTTP 网站]</span><br><span class="line">    |                              |                         |</span><br><span class="line">    | GET http://example.com/...    |                         |</span><br><span class="line">    |-----------------------------&gt;|                         |</span><br><span class="line">    |                              | GET /...                |</span><br><span class="line">    |                              |------------------------&gt;|</span><br><span class="line">    |                              |&lt;------------------------|</span><br><span class="line">    |&lt;-----------------------------|                         |</span><br></pre></td></tr></table></figure>
+<p><strong>这里代理能读取方法、路径、请求头和正文，也能修改响应</strong>。因此可以做访问控制、添加请求头、缓存、记录流量或返回一个本地响应。转发实现还需要处理逐跳头、连接复用、压缩、流式正文等细节，不能只把收到的请求原样写到目标连接。</p>
+<h3 id="代理认证"><a class="markdownIt-Anchor" href="#代理认证"></a> 代理认证</h3>
+<p>如果代理要求身份认证，客户端和代理之间使用的是代理认证机制：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">HTTP/1.1</span> <span class="number">407</span> Proxy Authentication Required</span><br><span class="line"><span class="attribute">Proxy-Authenticate</span><span class="punctuation">: </span>Basic realm=&quot;lab&quot;</span><br></pre></td></tr></table></figure>
+<p>客户端随后提供 <code>Proxy-Authorization</code>。它与网站登录使用的 <code>Authorization</code> 不同，正常情况下不应作为网站凭据转发给目标。</p>
+<p>在本节这个“明文 HTTP 代理 + HTTP 网站”的组合中，请求和响应都没有加密，代理和链路上的观察者都能读取内容。使用 Basic 代理认证时，账号密码也可能被窃听，因为 Base64 编码不能保密。</p>
+<p><strong>如果把目标换成 HTTPS 网站，代理地址仍然可以保持不变，但客户端会改用 CONNECT 建立隧道，再与网站进行 TLS 握手</strong>。接下来就看这个组合。</p>
+<h2 id="https-网站与-connect"><a class="markdownIt-Anchor" href="#https-网站与-connect"></a> HTTPS 网站与 CONNECT</h2>
+<p>现在，<strong>目标改为 <code>https://example.com</code>，代理仍然是 <code>http://127.0.0.1:8080</code></strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">curl -x http://127.0.0.1:8080 https://example.com/products?page=1</span><br></pre></td></tr></table></figure>
+<p>与前面的 HTTP 网站不同，HTTPS 会先建立 TLS 连接，再在其中传输加密的 HTTP 请求和响应。<strong>普通代理不参与客户端与网站之间的 TLS 握手，也没有这条会话的密钥，因此无法读取里面的路径、请求头和正文，不能像前面那样解析 HTTP 消息再转发</strong>。</p>
+<p>所以，客户端先用 CONNECT 明确告诉代理要连接 <code>example.com:443</code>。代理建立 TCP 隧道后，只负责双向转发字节，客户端与网站就能通过这条通道完成 TLS 握手并传输加密数据。这里先讨论普通透传模式，后面的 MITM 部分再介绍代理如何参与解密。</p>
+<h3 id="隧道建立"><a class="markdownIt-Anchor" href="#隧道建立"></a> 隧道建立</h3>
+<p>客户端先向代理发送 CONNECT 请求，指定要连接的目标主机和端口：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CONNECT</span> <span class="string">example.com:443</span> <span class="meta">HTTP/1.1</span></span><br><span class="line"><span class="attribute">Host</span><span class="punctuation">: </span>example.com:443</span><br></pre></td></tr></table></figure>
+<p>代理连接 <code>example.com:443</code>，成功后通常返回：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">HTTP/1.1</span> <span class="number">200</span> Connection Established</span><br><span class="line"></span><br></pre></td></tr></table></figure>
+<p>完整交互过程如下：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">[客户端]                   [CONNECT 代理]                 [HTTPS 网站]</span><br><span class="line">    |                            |                             |</span><br><span class="line">    | CONNECT example.com:443     |                             |</span><br><span class="line">    |---------------------------&gt;|                             |</span><br><span class="line">    |                            | TCP connect                 |</span><br><span class="line">    |                            |----------------------------&gt;|</span><br><span class="line">    | 200 Connection Established |                             |</span><br><span class="line">    |&lt;---------------------------|                             |</span><br><span class="line">    |                            |                             |</span><br><span class="line">    | TLS ClientHello ===========|============================&gt;|</span><br><span class="line">    |&lt;===========================|================ TLS 握手 ====|</span><br><span class="line">    | 加密的 HTTP 请求 ==========|============================&gt;|</span><br><span class="line">    |&lt;===========================|================ 加密响应 ====|</span><br></pre></td></tr></table></figure>
+<p><strong>图中跨过代理的长箭头表示数据经过代理转发，不代表客户端与网站之间有一条直接的 TCP 连接。底层连接关系需要另外看：这里有两条独立的 TCP 连接</strong>：</p>
+<ul>
+<li>客户端先建立到代理的 TCP 连接 A，在 A 上发送 CONNECT</li>
+<li>代理再建立到网站的 TCP 连接 B，并在 A 上返回 200</li>
+<li>响应头结束后，代理开始在 A、B 之间双向转发字节，这就形成了逻辑上的 CONNECT 隧道。</li>
+</ul>
+<p>两条 TCP 连接并没有合并成一条，代理会分别处理它们的 TCP 收发。它从 A 读取的数据写入 B，从 B 读取的数据写回 A；转发的是字节流，不要求保留原来的 TCP 分段。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">底层连接：</span><br><span class="line"></span><br><span class="line">[客户端] &lt;-- TCP 连接 A --&gt; [代理] &lt;-- TCP 连接 B --&gt; [HTTPS 网站]</span><br></pre></td></tr></table></figure>
+<p>接下来，客户端通过这条通道与网站进行 TLS 握手。ClientHello 和后续握手数据同样经过两条 TCP 连接，只是普通隧道代理不充当 TLS 握手的一方：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">隧道内的数据转发：</span><br><span class="line"></span><br><span class="line">[客户端] -- ClientHello --&gt; [代理] -- 原字节转发 --&gt; [网站]</span><br><span class="line">[客户端] &lt;-- 原字节转发 -- [代理] &lt;-- TLS 握手数据 -- [网站]</span><br><span class="line"></span><br><span class="line">TLS 握手完成后：</span><br><span class="line"></span><br><span class="line">[客户端] -- 加密请求 --&gt; [代理] -- 原字节转发 --&gt; [网站]</span><br><span class="line">[客户端] &lt;-- 原字节转发 -- [代理] &lt;-- 加密响应 -- [网站]</span><br></pre></td></tr></table></figure>
+<p>因此，<strong>TCP 连接分成两段，TLS 会话仍由客户端和网站两端建立</strong>。代理能读取 CONNECT 中的目标地址，但无法解密这条 TLS 会话里的 HTTP 请求和响应。后面的 MITM 模式才会改变 TLS 的终点。</p>
+<p>CONNECT 请求目标采用 <code>主机:端口</code> 的 authority-form，需要明确端口，没有 <code>/products</code> 这样的 URL 路径。代理在这一阶段知道要连接哪个地址，但不知道随后 HTTPS 请求访问的具体路径。</p>
+<p>成功的 CONNECT 响应表示通道已经建立，后续字节属于隧道内的协议。它与网站业务接口返回的 HTTP 200 是两个阶段，不能混为一谈。</p>
+<h3 id="connect-proxy-的含义"><a class="markdownIt-Anchor" href="#connect-proxy-的含义"></a> CONNECT proxy 的含义</h3>
+<p><strong>通常所说的 CONNECT proxy，就是支持上述建隧道能力的 HTTP 代理。CONNECT 是 HTTP 方法，并不是和 HTTP、SOCKS 并列的第三套代理协议</strong>。同一端口可以同时处理普通 HTTP 转发和 CONNECT。</p>
+<p>隧道里的流量也不限于 HTTPS。只要客户端会使用 CONNECT、代理允许连接相应端口，里面可以承载其他 TCP 应用协议，甚至是明文 HTTP。例如 curl 的 <code>--proxytunnel</code> 可以要求通过 CONNECT 访问一个普通 HTTP 目标。</p>
+<p><strong>CONNECT 提供的是字节通道，TLS 才提供加密。</strong> 如果通道内发送明文，CONNECT 本身不会把它变成密文。另一方面，普通隧道代理虽然不解析内部消息，仍然能知道目标地址、传输时间和字节量。</p>
+<p>这也决定了 CONNECT 的访问控制通常围绕目标主机和端口展开；只有解密、解析隧道内协议后，才可能按 HTTPS URL 路径过滤。HTTP/2 的 CONNECT 则把隧道数据放在一个流中，不再依靠 HTTP/1.1 那种连接接管，但“建立通道”的语义相同。</p>
+<h2 id="代理入口的-tls"><a class="markdownIt-Anchor" href="#代理入口的-tls"></a> 代理入口的 TLS</h2>
+<p>回到前面的 HTTP 代理场景，之前使用的代理地址都是 <code>http://...</code>，客户端连接代理时没有 TLS。现在再改变代理入口：<strong>代理地址变为 <code>https://proxy.example:8443</code>，表示客户端先通过 TLS 连接代理</strong>。目标网站仍然可以是 HTTP，也可以是 HTTPS。</p>
+<p><strong>这就是本文所说的 HTTPS 代理。日常交流中也有人用这个词表示“能代理 HTTPS 网站”，但仅仅支持 HTTPS 目标，并不意味着代理入口自身使用 TLS；判断入口应看代理 URL 的 scheme</strong>。</p>
+<p>看下面这个配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> https_proxy=http://127.0.0.1:8080</span><br></pre></td></tr></table></figure>
+<p><strong>左边的 <code>https_proxy</code> 选择哪些目标请求使用它；右边的 <code>http://</code> 指定怎样连接代理</strong>。这表示访问 HTTPS 目标时，先以明文 HTTP 连接代理，再通过 CONNECT 建立隧道，隧道内进行目标 TLS 握手。这是很常见的配置。这里之所以使用 CONNECT 隧道，是因为目标网站是 HTTPS 网站。</p>
+<p>如果右边改为 <code>https://proxy.example:8443</code>，客户端会先验证代理证书并建立 TLS，再在这层加密连接中发送 CONNECT。这样也能保护 CONNECT 中的代理认证信息；网站自身的 HTTPS 只保护隧道内的数据。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">HTTPS 目标 + HTTP 代理：</span><br><span class="line"></span><br><span class="line">[客户端] ------ 明文 CONNECT ------&gt; [代理]</span><br><span class="line">[客户端] ======== 目标 TLS 经代理转发 ========&gt; [目标]</span><br><span class="line"></span><br><span class="line">HTTPS 目标 + HTTPS 代理：</span><br><span class="line"></span><br><span class="line">[客户端] ===== 第一层 TLS =====&gt; [代理]</span><br><span class="line">           CONNECT 位于其中</span><br><span class="line"></span><br><span class="line">[客户端] ===== 第二层 TLS，经第一层通道传送 =====&gt; [目标]</span><br></pre></td></tr></table></figure>
+<p>第二种情况下，第一层 TLS 在代理结束，目标 TLS 仍然在目标服务器结束。<strong>代理解开第一层后，得到的仍是目标 TLS 密文，不能因此直接读取网站正文</strong>。</p>
+<p>把目标和代理协议交叉排列，会更清楚：</p>
+<table>
+<thead>
+<tr>
+<th>目标 URL</th>
+<th>代理 URL</th>
+<th>客户端与代理之间</th>
+<th>普通代理能读到网站正文</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>http://...</code></td>
+<td><code>http://...</code></td>
+<td>明文 HTTP 转发</td>
+<td>能</td>
+</tr>
+<tr>
+<td><code>https://...</code></td>
+<td><code>http://...</code></td>
+<td>明文 CONNECT，随后转发目标 TLS</td>
+<td>不能</td>
+</tr>
+<tr>
+<td><code>http://...</code></td>
+<td><code>https://...</code></td>
+<td>TLS 内的 HTTP 转发</td>
+<td>能，第一层 TLS 在代理结束</td>
+</tr>
+<tr>
+<td><code>https://...</code></td>
+<td><code>https://...</code></td>
+<td>TLS 内的 CONNECT，再承载目标 TLS</td>
+<td>不能，目标 TLS 仍然存在</td>
+</tr>
+</tbody>
+</table>
+<h2 id="mitm-解密"><a class="markdownIt-Anchor" href="#mitm-解密"></a> MITM 解密</h2>
+<h3 id="两次-tls-握手"><a class="markdownIt-Anchor" href="#两次-tls-握手"></a> 两次 TLS 握手</h3>
+<p><strong>调试代理需要查看 HTTPS 请求头和正文，而普通 CONNECT 隧道只能转发密文</strong>。为此，go-mitmproxy、goproxy 提供了 MITM（Man-in-the-Middle，中间人）模式，让代理分别与客户端、网站建立 TLS 连接：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">普通 CONNECT 隧道：</span><br><span class="line"></span><br><span class="line">[客户端] ================ 同一条目标 TLS 会话 ===============&gt; [目标]</span><br><span class="line">                              经代理转发</span><br><span class="line"></span><br><span class="line">MITM 模式：</span><br><span class="line"></span><br><span class="line">[客户端] ===== TLS 会话 A =====&gt; [代理] ===== TLS 会话 B =====&gt; [目标]</span><br><span class="line">                              |</span><br><span class="line">                              +--&gt; HTTP 请求、响应明文</span><br></pre></td></tr></table></figure>
+<p><strong>客户端看到的是代理为目标域名临时签发的证书。代理拿到明文后，再作为 TLS 客户端连接真正的目标。这两次握手使用各自的密钥，已经不是客户端到网站的同一条端到端 TLS 会话</strong>。</p>
+<p>MITM 往往也从 CONNECT 开始，随后返回 200，再由代理自己接收客户端的 TLS 握手。<strong>所以 <code>看到了 CONNECT</code> 不能判断当前是在透传还是解密，必须继续检查证书和代理行为</strong>。</p>
+<h3 id="ca-信任"><a class="markdownIt-Anchor" href="#ca-信任"></a> CA 信任</h3>
+<p>代理无法凭空获得目标网站的真实私钥。它会创建自己的 CA，用它给 <code>example.com</code> 等目标签发证书。客户端只有信任这个 CA，证书验证才会通过；证书中的目标名称也必须匹配。</p>
+<p>这里有两处独立的校验：</p>
+<ul>
+<li>客户端验证代理签发的目标证书，要求信任代理 CA；</li>
+<li>代理验证真正的目标服务器证书，要求信任目标所属的 CA。</li>
+</ul>
+<p>安装代理 CA 只解决前者。关闭代理到上游的证书校验，也不能替代客户端对代理 CA 的信任。证书固定、独立证书库或双向 TLS 还可能让普通的 MITM 配置无法工作。</p>
+<p>curl 用两个参数分别指定信任的 CA：</p>
+<ul>
+<li><code>--cacert</code>：验证网站证书。MITM 模式下，网站证书由代理签发，因此这里需要指定代理 CA 证书。</li>
+<li><code>--proxy-cacert</code>：使用 <code>https://</code> 连接代理时，验证代理入口的证书。</li>
+</ul>
+<p>客户端只需要信任 CA 证书，不需要 CA 私钥。私钥留在代理端，用来签发证书。本次实验通过 curl 参数指定临时 CA，不修改系统证书库。</p>
+<h2 id="socks-代理"><a class="markdownIt-Anchor" href="#socks-代理"></a> SOCKS 代理</h2>
+<h3 id="协议背景"><a class="markdownIt-Anchor" href="#协议背景"></a> 协议背景</h3>
+<p><strong>SOCKS 是一种通用网络代理协议，用来让应用通过中间服务器连接目标。它不要求应用数据必须是 HTTP，因此常用于需要同时转发多种应用流量的场景</strong>。</p>
+<p><strong>SOCKS5 中的“5”表示协议版本号</strong>，不是端口号，也不是加密等级。常见版本的区别如下：</p>
+<table>
+<thead>
+<tr>
+<th>版本</th>
+<th>主要能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SOCKS4</td>
+<td>主要支持通过 IPv4 建立 TCP 连接</td>
+</tr>
+<tr>
+<td>SOCKS4a</td>
+<td>在 SOCKS4 基础上增加域名传递，由代理侧解析目标名称</td>
+</tr>
+<tr>
+<td>SOCKS5</td>
+<td>增加认证方式协商，支持 IPv4、IPv6、域名，以及 UDP 转发等能力</td>
+</tr>
+</tbody>
+</table>
+<p>SOCKS5 由 RFC 1928 定义。它的基本作用是：应用告诉代理“请帮我连接这台服务器”，代理连接成功后，就在两边转发数据。</p>
+<h3 id="工作过程"><a class="markdownIt-Anchor" href="#工作过程"></a> 工作过程</h3>
+<p>以通过 SOCKS5 访问 <code>https://example.com</code> 为例。假设代理监听本机 <code>1080</code> 端口，应用会按下面的顺序工作：</p>
+<ol>
+<li><strong>连接代理</strong>：应用先与 <code>127.0.0.1:1080</code> 建立 TCP 连接，此时还没有连接网站。</li>
+<li><strong>确认使用权限</strong>：应用和代理确定认证方式。如果代理要求账号密码，应用需要先通过认证；允许免认证时则跳过账号密码验证。</li>
+<li><strong>指定目标</strong>：应用通过 SOCKS5 消息告诉代理：“请连接 <code>example.com</code> 的 <code>443</code> 端口。”代理随后连接网站，并告诉应用连接是否成功。</li>
+<li><strong>传输网站数据</strong>：连接成功后，应用继续在原来的连接上发送 TLS 握手数据。代理把这些字节转给网站，再把网站返回的数据转给应用。</li>
+</ol>
+<p>底层仍然是两条独立的 TCP 连接：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">[应用] &lt;-- TCP 连接 A --&gt; [SOCKS5 代理] &lt;-- TCP 连接 B --&gt; [网站]</span><br><span class="line"></span><br><span class="line">连接 A 刚建立时：传送认证方式、目标地址等 SOCKS5 消息。</span><br><span class="line">代理连上网站后：在 A、B 之间双向转发应用数据。</span><br></pre></td></tr></table></figure>
+<p><strong>SOCKS5 先解决“连接哪个目标”，随后代理才开始转发实际的应用数据。</strong> 目标网站不需要理解 SOCKS5，它收到的仍然是正常的 TLS 握手和后续 HTTPS 流量。</p>
+<h3 id="转发能力"><a class="markdownIt-Anchor" href="#转发能力"></a> 转发能力</h3>
+<p><strong>HTTP 代理通过 HTTP 消息表达目标，SOCKS 代理则通过独立的协议协商目标地址和连接。连接建立后，SOCKS 主要转发后续字节，因此既能承载 HTTP、HTTPS，也能承载 SSH 等其他 TCP 应用</strong>。</p>
+<p>认证解决的是“谁可以使用代理”，并不等于加密。SOCKS5 本身不会自动加密传输内容；通过它访问 HTTPS 网站时，正文仍由客户端与网站之间的 TLS 保护。</p>
+<p>SOCKS5 也有一个叫 CONNECT 的命令，用来请求建立 TCP 连接。它与 HTTP 的 <code>CONNECT example.com:443 HTTP/1.1</code> 用途相近，但报文格式属于不同协议，客户端不能混用。</p>
+<p>使用 SOCKS5 时，目标域名可以由客户端解析，也可以交给代理解析。curl 用下面两种前缀区分：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 客户端解析目标域名</span></span><br><span class="line">curl -x socks5://127.0.0.1:1080 https://example.com/</span><br><span class="line"></span><br><span class="line"><span class="comment"># 代理解析目标域名</span></span><br><span class="line">curl -x socks5h://127.0.0.1:1080 https://example.com/</span><br></pre></td></tr></table></figure>
+<p>这是 curl 的配置约定。Go 标准 HTTP 客户端对这两个前缀的处理相同，都会把目标域名交给代理。</p>
+<h3 id="协议边界"><a class="markdownIt-Anchor" href="#协议边界"></a> 协议边界</h3>
+<p>SOCKS5 协议既能转发 TCP，也能转发 UDP，但具体工具不一定两者都支持。</p>
+<p>例如，给浏览器或命令行工具配置 SOCKS5 后，它们可以通过代理建立访问网站的 TCP 连接。这不代表电脑上的 DNS 查询、游戏等 UDP 流量也会自动走代理。要转发 UDP，应用和代理都需要支持并启用相应功能。</p>
+<p>HTTP 的 CONNECT 隧道通常转发 TCP。HTTP/3 使用 UDP，因此还需要专门支持 UDP 转发的方案，不能直接套用前面的 TCP 隧道。</p>
+<h2 id="ssh-隧道"><a class="markdownIt-Anchor" href="#ssh-隧道"></a> SSH 隧道</h2>
+<p>前面介绍了 HTTP CONNECT 和 SOCKS，SSH 也能提供相关的隧道转发能力。如果已经能通过 SSH 登录一台服务器，就可以借助它访问服务器所在网络中的服务，无需额外部署 HTTP 代理。</p>
+<p>本文用 <code>jump-host</code> 表示 SSH 服务器，<code>example.com</code> 表示目标网站，两者是不同的机器。实际使用时，将 <code>jump-host</code> 替换成你能登录的服务器地址。</p>
+<h3 id="本地端口转发"><a class="markdownIt-Anchor" href="#本地端口转发"></a> 本地端口转发</h3>
+<p>假设服务器上的 Web 服务只监听 <code>127.0.0.1:8787</code>，可以在自己的电脑上执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ssh -N -L 127.0.0.1:18787:127.0.0.1:8787 user@jump-host</span><br></pre></td></tr></table></figure>
+<p>各参数的含义是：</p>
+<ul>
+<li><code>-N</code>：不执行远程命令，只保持 SSH 连接并转发数据。</li>
+<li><code>-L</code>：监听本地端口，把收到的连接转发到指定目标。</li>
+<li>第一个 <code>127.0.0.1:18787</code>：自己电脑上的监听地址。</li>
+<li>第二个 <code>127.0.0.1:8787</code>：从 SSH 服务器一侧访问的目标，这里指服务器自己的本地服务。</li>
+</ul>
+<p>保持命令运行，在本机浏览器打开 <code>http://127.0.0.1:18787</code>，就能访问服务器上的 Web 服务：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">[本机浏览器]</span><br><span class="line">      |</span><br><span class="line">      | TCP 连接到本地 18787</span><br><span class="line">      v</span><br><span class="line">[本机 SSH 客户端]</span><br><span class="line">      |</span><br><span class="line">      | 加密的 SSH 通道</span><br><span class="line">      v</span><br><span class="line">[jump-host 的 SSH 服务]</span><br><span class="line">      |</span><br><span class="line">      | TCP 连接到服务器的 127.0.0.1:8787</span><br><span class="line">      v</span><br><span class="line">[Web 服务]</span><br></pre></td></tr></table></figure>
+<p><code>-L</code> 转发的目标在启动时已经固定。它只是转发 TCP 数据，不解析 HTTP，也不会自动提供 HTTP 代理接口，所以浏览器直接访问本地端口即可，不需要设置 <code>http_proxy</code>。</p>
+<p>SSH 加密保护的是本机到 SSH 服务器这一段。如果转发目标位于另一台机器，SSH 服务器到目标的连接是否加密，取决于目标使用的应用协议；访问 HTTPS 时，应用的 TLS 仍可穿过 SSH 通道连接到目标。关闭 SSH 连接或按 <code>Ctrl+C</code>，转发也会停止。</p>
+<h3 id="动态-socks-转发"><a class="markdownIt-Anchor" href="#动态-socks-转发"></a> 动态 SOCKS 转发</h3>
+<p>假设你的电脑不能直接访问某个网站，但 SSH 服务器可以访问。可以使用 <code>-D</code>，借助这台服务器访问网站：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ssh -N -D 127.0.0.1:1080 user@jump-host</span><br></pre></td></tr></table></figure>
+<p>这条命令会在本机监听 <code>1080</code>，并建立到 <code>jump-host</code> 的 SSH 连接。它没有预先指定要访问哪个网站，而是等待应用通过 SOCKS 协议告诉它目标。</p>
+<p>保持 SSH 命令运行，在另一个终端执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">curl -x socks5h://127.0.0.1:1080 https://example.com/</span><br></pre></td></tr></table></figure>
+<p>这时的通信链路是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">自己的电脑                      跳板机 jump-host              目标网站</span><br><span class="line"></span><br><span class="line">[curl]</span><br><span class="line">   |</span><br><span class="line">   | 本地 SOCKS 连接</span><br><span class="line">   v</span><br><span class="line">[SSH 客户端 :1080]</span><br><span class="line">   |</span><br><span class="line">   +==== 加密的 SSH 通道 ========&gt; [SSH 服务]</span><br><span class="line">                                     |</span><br><span class="line">                                     | 新建 TCP 连接</span><br><span class="line">                                     +--------------------&gt; [example.com:443]</span><br><span class="line"></span><br><span class="line">响应沿相反方向返回。</span><br></pre></td></tr></table></figure>
+<p>curl 先连接本机的 <code>1080</code>，告诉 SSH 客户端要访问 <code>example.com:443</code>。这个目标地址通过 SSH 通道传到服务器，由服务器解析域名并连接网站；网站看到的连接来源通常是服务器的出口地址。随后 curl 与网站的 TLS 握手和加密数据，也都经过这条链路转发。</p>
+<p>如果下一条 curl 命令访问另一个网站，服务器就按新的目标建立连接，无需重新配置 SSH。这就是“动态转发”的含义。只有配置了这个 SOCKS 入口的应用连接才会走它，电脑上的其他流量不会自动改道。</p>
+<p>两种方式可以按用途区分：<strong><code>-L</code> 把本地端口映射到一个固定服务，<code>-D</code> 提供可访问不同目标的 SOCKS 入口</strong>。OpenSSH 的这种动态转发支持 SOCKS4/5 的 TCP 连接，不应据此认为它也能转发 UDP。</p>
+<p><strong>SSH 隧道使用标准 SSH 协议，本身不依赖 SOCKS</strong>。<code>-D</code> 只是在本机用 SOCKS 接收应用指定的目标，再通过 SSH 通道请求服务器建立连接；服务器不需要另行运行 SOCKS 服务。<code>-L</code> 则直接使用命令中指定的固定目标，连本地 SOCKS 协商这一步也不需要。</p>
+<h2 id="环境变量"><a class="markdownIt-Anchor" href="#环境变量"></a> 环境变量</h2>
+<h3 id="生效过程"><a class="markdownIt-Anchor" href="#生效过程"></a> 生效过程</h3>
+<p><strong><code>http_proxy</code>、<code>https_proxy</code> 是应用程序约定读取的配置，不会修改操作系统路由，也不会自动接管所有套接字</strong>。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">shell 中 export 代理变量</span><br><span class="line">          |</span><br><span class="line">          v</span><br><span class="line">子进程继承环境</span><br><span class="line">          |</span><br><span class="line">          v</span><br><span class="line">应用或 HTTP 客户端读取变量</span><br><span class="line">          |</span><br><span class="line">          +--&gt; 根据目标 URL 选择代理</span><br><span class="line">          +--&gt; 根据 NO_PROXY 判断是否绕过</span><br><span class="line">          |</span><br><span class="line">          v</span><br><span class="line">直连目标，或连接代理并执行相应握手</span><br></pre></td></tr></table></figure>
+<p><strong>因此，程序是否走代理，首先取决于它是否读取这些变量</strong>：</p>
+<ul>
+<li>一个直接建立普通 TCP 连接的 Go 程序，不会因为设置了 <code>https_proxy</code> 就自动发 CONNECT</li>
+<li>curl 支持这些配置</li>
+<li>Go 的默认 HTTP Transport 也支持，但自定义客户端可以显式关闭它们。</li>
+</ul>
+<p>环境变量随进程创建而继承。在终端里重新 <code>export</code>，不会更新已经运行的服务；容器、systemd 服务、IDE 启动的进程也各有自己的环境。容器中 <code>127.0.0.1</code> 指向容器自身，即使变量已经传进去，代理地址也必须从该进程的网络环境可达。</p>
+<p>有些客户端还会缓存配置。Go 标准 HTTP 客户端的环境代理选择在首次使用时读取并缓存环境，因此在同一个长期运行的进程内修改变量，也不一定立即生效。需要动态切换的应用通常应使用自身的代理配置接口。</p>
+<p>如果应用不支持显式代理，<strong>另一种接入方式是 TUN 或透明代理：通过虚拟网卡、系统路由或流量重定向把连接交给代理核心处理。这与读取环境变量是不同的机制，通常需要额外的系统配置</strong>。它能改变流量的去向，但不会自动解密 HTTPS。</p>
+<h3 id="代理地址配置"><a class="markdownIt-Anchor" href="#代理地址配置"></a> 代理地址配置</h3>
+<p>配置 <code>http_proxy</code> 和 <code>https_proxy</code> 时，需要区分变量名和变量值：</p>
+<ul>
+<li><code>http_proxy</code> 为访问 HTTP 网站的请求指定代理；</li>
+<li><code>https_proxy</code> 为访问 HTTPS 网站的请求指定代理；</li>
+<li>变量值中的 <code>http://</code> 或 <code>https://</code>，决定客户端怎样连接代理，与目标网站的协议分别配置。</li>
+</ul>
+<p>假设同一台明文 HTTP 代理监听本地 <code>8080</code> 端口，可以这样配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> http_proxy=http://127.0.0.1:8080</span><br><span class="line"><span class="built_in">export</span> https_proxy=http://127.0.0.1:8080</span><br><span class="line"><span class="built_in">export</span> no_proxy=localhost,127.0.0.1,example.internal</span><br></pre></td></tr></table></figure>
+<p>两个变量都写 <code>http://127.0.0.1:8080</code> 是正常的：访问 HTTP 网站时采用普通转发，访问 HTTPS 网站时则通过这台代理建立 CONNECT 隧道。</p>
+<p>如果代理入口本身支持 TLS，例如监听在 <code>proxy.example:8443</code>，才把代理地址写成 <code>https://</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> http_proxy=https://proxy.example:8443</span><br><span class="line"><span class="built_in">export</span> https_proxy=https://proxy.example:8443</span><br></pre></td></tr></table></figure>
+<p>因此，把一个只接受明文 HTTP 的代理端口写成 <code>https://</code>，会让客户端在错误的地方发起 TLS 握手，常见结果是 TLS 协议错误。变量叫 <code>https_proxy</code> 并不意味着右边必须写 <code>https://</code>。</p>
+<h3 id="客户端差异"><a class="markdownIt-Anchor" href="#客户端差异"></a> 客户端差异</h3>
+<p><strong>不同客户端读取环境变量的规则并不完全一致</strong>。例如，<code>ALL_PROXY</code> 是部分客户端支持的兜底变量，curl 支持它，Go 标准库的 <code>ProxyFromEnvironment</code> 不读取它。</p>
+<table>
+<thead>
+<tr>
+<th>行为</th>
+<th>curl 7.81.0</th>
+<th>Go 1.26.11 <code>net/http.ProxyFromEnvironment</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>http_proxy</code></td>
+<td>支持</td>
+<td>支持</td>
+</tr>
+<tr>
+<td><code>HTTP_PROXY</code></td>
+<td>忽略</td>
+<td>支持，CGI 场景有额外限制</td>
+</tr>
+<tr>
+<td><code>https_proxy</code>、<code>HTTPS_PROXY</code></td>
+<td>支持</td>
+<td>支持</td>
+</tr>
+<tr>
+<td>同一设置大小写均存在且非空</td>
+<td>curl 优先小写；HTTP 只认小写</td>
+<td>此版本优先大写</td>
+</tr>
+<tr>
+<td><code>ALL_PROXY</code>、<code>all_proxy</code></td>
+<td>支持，协议专用变量优先</td>
+<td>不读取</td>
+</tr>
+<tr>
+<td>HTTPS 请求只设置了 <code>HTTP_PROXY</code></td>
+<td>不把它当作 HTTPS 配置，另看其他可用设置</td>
+<td>不回退到它</td>
+</tr>
+<tr>
+<td>未配置绕过规则时访问回环地址</td>
+<td>可以走代理</td>
+<td>环境代理选择会绕过回环 IP 和 <code>localhost</code></td>
+</tr>
+</tbody>
+</table>
+<p>为了减少跨工具差异，可以只在进程范围内设置需要的变量，避免大小写同时存在却指向不同地址。排查时还应检查继承来的 <code>ALL_PROXY</code> 和 <code>NO_PROXY</code>，否则仅清空一个变量，结果仍可能受其他设置影响。</p>
+<h3 id="no_proxy-规则"><a class="markdownIt-Anchor" href="#no_proxy-规则"></a> NO_PROXY 规则</h3>
+<p><code>NO_PROXY</code> 表示哪些目标直接连接。它通常匹配 URL 中的主机和可能的端口，不是 URL 路径，也不是通用正则表达式。</p>
+<p>Go 1.26.11 的对应规则包括：</p>
+<table>
+<thead>
+<tr>
+<th>配置项</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>example.com</code></td>
+<td>匹配该域名及其子域名</td>
+</tr>
+<tr>
+<td><code>.example.com</code></td>
+<td>仅匹配子域名，不匹配 <code>example.com</code> 自身</td>
+</tr>
+<tr>
+<td><code>example.com:8443</code></td>
+<td>将匹配限制在对应端口</td>
+</tr>
+<tr>
+<td><code>10.0.0.0/8</code></td>
+<td>匹配落在网段内的目标 IP</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td>所有目标都绕过环境代理</td>
+</tr>
+</tbody>
+</table>
+<p>其中 CIDR 按请求 URL 中的 IP 做匹配，不会先把每个域名解析为 IP，再按网段判断。<strong><code>NO_PROXY</code> 也没有一套被所有工具完全统一实现的语法</strong>，例如 curl 从 7.86.0 起才支持 CIDR，本次使用的 7.81.0 不具备这一能力。跨工具配置时应选取已确认支持的写法。</p>
+<h2 id="go-代理项目"><a class="markdownIt-Anchor" href="#go-代理项目"></a> Go 代理项目</h2>
+<p>前面介绍的是协议能力，实际选工具还要看它以什么形态提供这些能力：有的适合直接运行，有的需要嵌入自己的程序；有的负责连接转发，有的专门用于 HTTP 调试。</p>
+<p>下面选取几款关注度较高、定位不同的 Go 项目。Star 为 2026-11-30 读取的公开徽章近似值，用来反映项目关注度，不能用来比较性能。</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>GitHub Star 约数</th>
+<th>主要形态</th>
+<th>重点能力</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/MetaCubeX/mihomo">Mihomo</a></td>
+<td>36k</td>
+<td>网络代理核心</td>
+<td>规则分流、DNS、代理组、TUN、API 控制</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/SagerNet/sing-box">sing-box</a></td>
+<td>40k</td>
+<td>通用代理平台</td>
+<td>多协议入口与出口、路由、DNS、TUN</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/go-gost/gost">GOST v3</a></td>
+<td>8k</td>
+<td>独立代理与隧道工具</td>
+<td>HTTP/SOCKS、转发链、TCP/UDP 转发、认证与访问控制</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/elazarl/goproxy">goproxy</a></td>
+<td>6.8k</td>
+<td>Go 代理库</td>
+<td>HTTP 转发、CONNECT、MITM、请求响应处理</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/lqqyt2423/go-mitmproxy">go-mitmproxy</a></td>
+<td>1.6k</td>
+<td>调试代理与 Go 库</td>
+<td>HTTPS 解密、Web 流量界面、断点、请求响应修改</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/armon/go-socks5">go-socks5</a></td>
+<td>2.1k</td>
+<td>Go SOCKS5 服务端库</td>
+<td>TCP CONNECT、认证、自定义 DNS 与规则</td>
+</tr>
+</tbody>
+</table>
+<h3 id="gost"><a class="markdownIt-Anchor" href="#gost"></a> GOST</h3>
+<p>GOST 比较适合“需要一个现成的中转或代理服务”的场景。它能够监听 HTTP、SOCKS 等入口，再通过指定出口转发，也能把多个代理串成一条链。</p>
+<p>常见用途包括：</p>
+<ul>
+<li>为开发工具提供一个本地 HTTP 或 SOCKS 入口；</li>
+<li>通过上游代理统一出口，或串联多级中转；</li>
+<li>转发 TCP/UDP 端口，让一个地址上的服务通过另一个地址访问；</li>
+<li>为代理服务增加认证、访问控制、限流或监控。</li>
+</ul>
+<p>安装 GOST v3 后，下面的命令可以同时启动本地 HTTP 和 SOCKS5 入口：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gost -L http://127.0.0.1:8080 -L socks5://127.0.0.1:1080</span><br></pre></td></tr></table></figure>
+<p>如果本地 HTTP 入口还需要通过一台已有的 SOCKS5 代理转发，可以配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gost -L http://127.0.0.1:8080 -F socks5://127.0.0.1:1080</span><br></pre></td></tr></table></figure>
+<p>第二条命令中的 <code>1080</code> 是已经运行的上游，不是它自己新建的服务。<code>-L</code> 表示本地入口，<code>-F</code> 表示转发链上的节点。入口协议和出口协议可以不同。</p>
+<p>GOST 的旧版仓库为 <code>ginuerzh/gost</code>，新版 v3 使用 <code>go-gost/gost</code> 和 <code>gost.run</code> 文档。两个仓库的 Star、版本和配置示例应分别看待，不能直接混用。</p>
+<h3 id="mihomo"><a class="markdownIt-Anchor" href="#mihomo"></a> Mihomo</h3>
+<p>Mihomo 适合持续运行的规则分流需求。它提供 HTTP、SOCKS 等本地代理入口，结合 DNS、域名/IP/进程规则、代理组和自动选择机制，把不同流量送往不同出口。</p>
+<p>例如，一台开发机可能希望内部服务直连、外部 API 走指定出口，而某些应用使用另一组出口。此时需要的就不只是一个固定代理端口，还需要规则、DNS 和出口管理。</p>
+<p>Mihomo 提供 TUN、透明接入相关能力及 REST API，也有配套的 Dashboard。这里的核心程序与图形客户端需要区分：不少桌面软件把 Mihomo 作为后台核心，窗口和配置管理由外层客户端提供。</p>
+<p>它主要解决流量接入、选择出口和持续管理的问题。如果目标是逐条查看 HTTPS 接口正文、设置断点修改响应，调试代理通常更直接。</p>
+<h3 id="sing-box"><a class="markdownIt-Anchor" href="#sing-box"></a> sing-box</h3>
+<p>sing-box 同样面向多协议代理和流量管理，配置围绕入口、出口、路由和 DNS 组织，也支持 TUN 等接入方式。</p>
+<p>它适合需要明确组合网络行为的场景，例如：</p>
+<ul>
+<li>同时提供多个代理入口，并按规则选择不同出口；</li>
+<li>将目标域名的 DNS 处理与流量路由一起配置；</li>
+<li>为不方便单独配置代理的应用提供 TUN 接入；</li>
+<li>在不同系统或服务环境中复用一套代理核心。</li>
+</ul>
+<p>与 Mihomo 相比，实际选择还要看现有客户端、配置习惯、目标平台和所需协议。若已经有一套成熟的配置及管理工具，能否直接接入往往比功能清单多几项更有意义。</p>
+<h3 id="go-mitmproxy"><a class="markdownIt-Anchor" href="#go-mitmproxy"></a> go-mitmproxy</h3>
+<p>go-mitmproxy 更适合开发调试和流量观察。它既能作为独立工具运行，也能嵌入 Go 程序。主要能力包括 HTTP/HTTPS 流量查看、MITM 解密、请求响应修改、断点、Map Local、Map Remote，以及 HTTP/2、WebSocket、SSE 的相关支持。客户端信任代理 CA 后，就可以观察原本位于 HTTPS 中的请求与响应。</p>
+<p>一些典型用途是：</p>
+<ul>
+<li>检查 SDK 实际发出的请求头、参数和正文；</li>
+<li>比较两个客户端调用同一接口时的差异；</li>
+<li>用本地内容替换远端响应，调试前端和异常分支；</li>
+<li>为自动化测试或安全测试保留可复核的 HTTP 流量。</li>
+</ul>
+<p>安装并在本机启动本文验证过的版本：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">go install github.com/lqqyt2423/go-mitmproxy/cmd/go-mitmproxy@v1.9.2</span><br><span class="line"></span><br><span class="line">go-mitmproxy -addr 127.0.0.1:9080 -web_addr 127.0.0.1:9081</span><br></pre></td></tr></table></figure>
+<p>命令行程序提供 Web 界面，客户端代理地址是 <code>http://127.0.0.1:9080</code>，流量界面地址是 <code>http://127.0.0.1:9081</code>。如果 shell 找不到程序，需要把 <code>go env GOPATH</code> 对应目录下的 <code>bin</code> 加到 <code>PATH</code>，或使用二进制完整路径。</p>
+<p>初次启动会生成 CA，默认公开证书为 <code>~/.mitmproxy/mitmproxy-ca-cert.pem</code>。例如 curl 可以只为这次请求信任它：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">curl --noproxy <span class="string">&#x27;&#x27;</span> \</span><br><span class="line">  --cacert <span class="string">&quot;<span class="variable">$HOME</span>/.mitmproxy/mitmproxy-ca-cert.pem&quot;</span> \</span><br><span class="line">  -x http://127.0.0.1:9080 https://example.com/</span><br></pre></td></tr></table></figure>
+<p>客户端信任 CA 与代理选择上游出口是两项独立配置。如果它运行的网络也需要出口代理，还要配置相应的 upstream。它与 Python 版 mitmproxy 是不同项目，功能和配置不能完全照搬。</p>
+<h3 id="goproxy"><a class="markdownIt-Anchor" href="#goproxy"></a> goproxy</h3>
+<p>这里的 goproxy 指 <code>elazarl/goproxy</code>，与下载 Go 模块的 <code>GOPROXY</code> 服务无关。<strong>它更适合“我要在自己的 Go 服务里加入 HTTP 代理能力”的需求</strong>。它提供普通 HTTP 转发、CONNECT 隧道、可选的 HTTPS MITM，以及请求、响应和 CONNECT 阶段的自定义处理。开发者可以据此添加过滤规则、认证、日志、替换响应，或接入自己的业务逻辑。</p>
+<p>典型场景包括：</p>
+<ul>
+<li>为测试平台开发一个可编程代理；</li>
+<li>按特定规则拦截或修改接口请求；</li>
+<li>在现有 Go 服务中增加受控的代理入口；</li>
+<li>将流量记录或响应替换功能与自己的系统整合。</li>
+</ul>
+<p>它是库，不自带完整的抓包 Web 界面。如果希望安装后就能查看流量，go-mitmproxy 更容易上手；如果已经在开发自己的系统，希望把代理能力嵌进去，goproxy 的定位更贴近这种需求。</p>
+<h3 id="go-socks5"><a class="markdownIt-Anchor" href="#go-socks5"></a> go-socks5</h3>
+<p><code>armon/go-socks5</code> 是较轻量的 SOCKS5 服务端库，适合在 Go 程序中嵌入 TCP 代理入口。它支持无认证、用户名密码认证、CONNECT、自定义 DNS 和规则过滤。</p>
+<p>它不会替你提供完整的出口节点管理、图形界面或 HTTP 抓包功能。README 还把 BIND、UDP ASSOCIATE 列为未完成能力，因此不能把 SOCKS5 规范里的所有功能都算到这个库上。</p>
+<p>如果只需要嵌入一个 TCP SOCKS5 服务，这类库很直接；如果需要部署完整的转发链、UDP 或运行管理功能，GOST 等工具更值得优先考虑。</p>
+<h2 id="场景选择"><a class="markdownIt-Anchor" href="#场景选择"></a> 场景选择</h2>
+<p>理解定位之后，可以先按需求缩小范围：</p>
+<table>
+<thead>
+<tr>
+<th>当前需求</th>
+<th>优先考虑</th>
+<th>选择原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>给 curl、Git、SDK 提供统一的本地代理端口</td>
+<td>GOST；已有环境也可使用 Mihomo、sing-box</td>
+<td>不必自己开发代理服务器</td>
+</tr>
+<tr>
+<td>按域名、IP、应用等规则选择出口，并管理 DNS</td>
+<td>Mihomo、sing-box</td>
+<td>分流和运行管理能力更完整</td>
+</tr>
+<tr>
+<td>多级中转、端口转发、不同协议入口与出口组合</td>
+<td>GOST</td>
+<td>主要围绕连接和转发链组织功能</td>
+</tr>
+<tr>
+<td>查看或修改 HTTPS 接口内容</td>
+<td>go-mitmproxy</td>
+<td>提供 MITM 与流量调试功能</td>
+</tr>
+<tr>
+<td>给自己的 Go 系统增加可编程 HTTP 代理</td>
+<td>goproxy</td>
+<td>方便嵌入并接入业务处理</td>
+</tr>
+<tr>
+<td>给自己的 Go 程序增加轻量 TCP SOCKS5 入口</td>
+<td>go-socks5</td>
+<td>能力集中，集成范围小</td>
+</tr>
+</tbody>
+</table>
+<p>这些工具也可以组合。例如应用先经过本地调试代理，再经过统一出口：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">[应用] --&gt; [go-mitmproxy：观察 HTTP 内容] --&gt; [GOST 或其他出口] --&gt; [目标]</span><br></pre></td></tr></table></figure>
+<p>此时应用配置的是第一跳，调试代理的 upstream 配置决定第二跳。两边的认证、DNS 和证书问题也要分别检查。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>理解代理，首先要分清目标网站的协议与连接代理的协议。HTTP 代理可以直接转发 HTTP 请求，也可以通过 CONNECT 隧道承载 HTTPS；代理入口使用 TLS，保护的是客户端到代理这一段，查看 HTTPS 正文则需要 MITM。SOCKS 提供通用连接转发，SSH 的 <code>-L</code> 和 <code>-D</code> 分别提供固定目标转发与动态 SOCKS 入口。</p>
+<p><code>http_proxy</code>、<code>https_proxy</code> 等环境变量只是应用读取的配置，是否生效还取决于客户端支持和绕过规则。选工具时，可以按用途区分：GOST 做中转和转发，Mihomo、sing-box 做分流管理，go-mitmproxy 做接口调试，goproxy、go-socks5 则适合嵌入自己的 Go 程序。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/proxy/" rel="tag"># proxy</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/11/29/ai-artex-01/" rel="prev" title="ARTEX 快速入门：本地部署、真实靶场与流量证据">
+      <i class="fa fa-chevron-left"></i> ARTEX 快速入门：本地部署、真实靶场与流量证据
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/11/27/go-substrate-01/" rel="next" title="Substrate 学习：快速入门">
+      Substrate 学习：快速入门 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%A3%E7%90%86%E7%9A%84%E4%BD%9C%E7%94%A8"><span class="nav-number">1.</span> <span class="nav-text"> 代理的作用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#http-%E7%BD%91%E7%AB%99%E7%9A%84%E8%BD%AC%E5%8F%91"><span class="nav-number">2.</span> <span class="nav-text"> HTTP 网站的转发</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%99%AE%E9%80%9A%E8%BD%AC%E5%8F%91"><span class="nav-number">2.1.</span> <span class="nav-text"> 普通转发</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%90%86%E8%AE%A4%E8%AF%81"><span class="nav-number">2.2.</span> <span class="nav-text"> 代理认证</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#https-%E7%BD%91%E7%AB%99%E4%B8%8E-connect"><span class="nav-number">3.</span> <span class="nav-text"> HTTPS 网站与 CONNECT</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%9A%A7%E9%81%93%E5%BB%BA%E7%AB%8B"><span class="nav-number">3.1.</span> <span class="nav-text"> 隧道建立</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#connect-proxy-%E7%9A%84%E5%90%AB%E4%B9%89"><span class="nav-number">3.2.</span> <span class="nav-text"> CONNECT proxy 的含义</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%A3%E7%90%86%E5%85%A5%E5%8F%A3%E7%9A%84-tls"><span class="nav-number">4.</span> <span class="nav-text"> 代理入口的 TLS</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#mitm-%E8%A7%A3%E5%AF%86"><span class="nav-number">5.</span> <span class="nav-text"> MITM 解密</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%A4%E6%AC%A1-tls-%E6%8F%A1%E6%89%8B"><span class="nav-number">5.1.</span> <span class="nav-text"> 两次 TLS 握手</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#ca-%E4%BF%A1%E4%BB%BB"><span class="nav-number">5.2.</span> <span class="nav-text"> CA 信任</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#socks-%E4%BB%A3%E7%90%86"><span class="nav-number">6.</span> <span class="nav-text"> SOCKS 代理</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8D%8F%E8%AE%AE%E8%83%8C%E6%99%AF"><span class="nav-number">6.1.</span> <span class="nav-text"> 协议背景</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%B7%A5%E4%BD%9C%E8%BF%87%E7%A8%8B"><span class="nav-number">6.2.</span> <span class="nav-text"> 工作过程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BD%AC%E5%8F%91%E8%83%BD%E5%8A%9B"><span class="nav-number">6.3.</span> <span class="nav-text"> 转发能力</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8D%8F%E8%AE%AE%E8%BE%B9%E7%95%8C"><span class="nav-number">6.4.</span> <span class="nav-text"> 协议边界</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#ssh-%E9%9A%A7%E9%81%93"><span class="nav-number">7.</span> <span class="nav-text"> SSH 隧道</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%9C%AC%E5%9C%B0%E7%AB%AF%E5%8F%A3%E8%BD%AC%E5%8F%91"><span class="nav-number">7.1.</span> <span class="nav-text"> 本地端口转发</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8A%A8%E6%80%81-socks-%E8%BD%AC%E5%8F%91"><span class="nav-number">7.2.</span> <span class="nav-text"> 动态 SOCKS 转发</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F"><span class="nav-number">8.</span> <span class="nav-text"> 环境变量</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%94%9F%E6%95%88%E8%BF%87%E7%A8%8B"><span class="nav-number">8.1.</span> <span class="nav-text"> 生效过程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%90%86%E5%9C%B0%E5%9D%80%E9%85%8D%E7%BD%AE"><span class="nav-number">8.2.</span> <span class="nav-text"> 代理地址配置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%B7%AE%E5%BC%82"><span class="nav-number">8.3.</span> <span class="nav-text"> 客户端差异</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#no_proxy-%E8%A7%84%E5%88%99"><span class="nav-number">8.4.</span> <span class="nav-text"> NO_PROXY 规则</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#go-%E4%BB%A3%E7%90%86%E9%A1%B9%E7%9B%AE"><span class="nav-number">9.</span> <span class="nav-text"> Go 代理项目</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#gost"><span class="nav-number">9.1.</span> <span class="nav-text"> GOST</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#mihomo"><span class="nav-number">9.2.</span> <span class="nav-text"> Mihomo</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#sing-box"><span class="nav-number">9.3.</span> <span class="nav-text"> sing-box</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#go-mitmproxy"><span class="nav-number">9.4.</span> <span class="nav-text"> go-mitmproxy</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#goproxy"><span class="nav-number">9.5.</span> <span class="nav-text"> goproxy</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#go-socks5"><span class="nav-number">9.6.</span> <span class="nav-text"> go-socks5</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E9%80%89%E6%8B%A9"><span class="nav-number">10.</span> <span class="nav-text"> 场景选择</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">11.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">319</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
