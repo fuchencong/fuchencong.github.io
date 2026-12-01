@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="上一篇《CyberStrikeAI 快速入门》已经介绍了项目、资产、任务、智能体等用户概念，以及实际部署中的操作过程。这篇文章转向源码，重点讨论核心框架、运行时、任务调度、数据存储和外部依赖。 当前实现以 Go 后端为主体，使用 Pi SDK 运行智能体，通过 React 工作台呈现执行过程和业务数据。下面先从组件关系展开，再沿着一次智能体调用进入内部实现。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CyberStrikeAI 学习 02：核心实现">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/01/ai-cyberstrike-02/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="上一篇《CyberStrikeAI 快速入门》已经介绍了项目、资产、任务、智能体等用户概念，以及实际部署中的操作过程。这篇文章转向源码，重点讨论核心框架、运行时、任务调度、数据存储和外部依赖。 当前实现以 Go 后端为主体，使用 Pi SDK 运行智能体，通过 React 工作台呈现执行过程和业务数据。下面先从组件关系展开，再沿着一次智能体调用进入内部实现。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-01T11:29:55.000Z">
+<meta property="article:modified_time" content="2026-12-01T11:31:01.791Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="AI">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/01/ai-cyberstrike-02/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>CyberStrikeAI 学习 02：核心实现 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/01/ai-cyberstrike-02/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          CyberStrikeAI 学习 02：核心实现
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-01 19:29:55" itemprop="dateCreated datePublished" datetime="2026-12-01T19:29:55+08:00">2026-12-01</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/AI/" itemprop="url" rel="index"><span itemprop="name">AI</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p><a target="_blank" rel="noopener" href="https://fuchencong.com/2026/12/01/ai-cyberstrike-01/">上一篇《CyberStrikeAI 快速入门》</a>已经介绍了项目、资产、任务、智能体等用户概念，以及实际部署中的操作过程。这篇文章转向源码，重点讨论核心框架、运行时、任务调度、数据存储和外部依赖。</p>
+<p>当前实现以 <strong>Go 后端为主体，使用 Pi SDK 运行智能体，通过 React 工作台呈现执行过程和业务数据</strong>。下面先从组件关系展开，再沿着一次智能体调用进入内部实现。</p>
+<span id="more"></span>
+<h2 id="整体架构"><a class="markdownIt-Anchor" href="#整体架构"></a> 整体架构</h2>
+<p>智能体执行一次测试，既需要模型持续分析，也需要程序实际发出请求、运行工具和保存结果。CyberStrikeAI 将这两类工作放在不同的运行环境中：Go 管理业务与执行，Node.js 中的 Pi 运行时管理智能体会话。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">                    React 工作台</span><br><span class="line">                         │</span><br><span class="line">                    HTTP / SSE</span><br><span class="line">                         │</span><br><span class="line">           Go 服务：Gin 接口、认证与权限</span><br><span class="line">                         │</span><br><span class="line">     ┌───────────────────┼───────────────────┐</span><br><span class="line">     │                   │                   │</span><br><span class="line">对话与任务编排      工具管理与执行       项目与业务数据</span><br><span class="line">     │                   │                   │</span><br><span class="line">Agent 运行适配层          ├─ 本地程序          ├─ 项目、资产、漏洞</span><br><span class="line">     │                   ├─ 平台业务工具      └─ 事实、执行记录</span><br><span class="line">JSONL / 标准输入输出      └─ 外部 MCP 服务             │</span><br><span class="line">     │                   ▲                        SQLite</span><br><span class="line">Pi / Node.js ──工具调用───┘</span><br><span class="line">     │</span><br><span class="line">     ├─ 模型服务</span><br><span class="line">     └─ Pi 会话文件</span><br></pre></td></tr></table></figure>
+<p>图中的接口、任务编排、工具管理和业务模块运行在同一个 Go 服务进程内；Pi 工作进程由 Go 启动和管理。它们之间使用标准输入、标准输出传递 JSONL 消息，也就是每行一条 JSON 记录。</p>
+<p>这条进程边界决定了系统的基本分工：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>核心职责</th>
+<th>主要实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Web 工作台</td>
+<td>提交任务、展示进度、管理业务数据</td>
+<td>React、Semi Design、HTTP 与 SSE</td>
+</tr>
+<tr>
+<td>应用后端</td>
+<td>组织服务、处理接口、加载配置、校验身份与权限</td>
+<td>Go、Gin、应用内业务模块</td>
+</tr>
+<tr>
+<td>Agent 运行适配层</td>
+<td>组装执行上下文，连接 Pi，处理工具回调和运行事件</td>
+<td><code>internal/multiagent</code>、<code>internal/agentruntime</code></td>
+</tr>
+<tr>
+<td>Pi 运行时</td>
+<td>调用模型、推进智能体循环、管理上下文和会话</td>
+<td>Node.js、Pi SDK</td>
+</tr>
+<tr>
+<td>工具执行层</td>
+<td>运行本地程序、调用平台工具、转发外部 MCP 请求</td>
+<td><code>internal/security</code>、<code>internal/mcp</code></td>
+</tr>
+<tr>
+<td>状态存储</td>
+<td>保存业务状态、执行记录、会话历史和产物</td>
+<td>SQLite、本地文件</td>
+</tr>
+</tbody>
+</table>
+<p>这种组织方式把主要业务集中在 Go 中，同时保留了独立的智能体运行时。Pi 的输出需要经过 Go 的业务处理，才能成为任务状态、项目事实或漏洞记录；浏览器展示的进展也由后端统一组织。</p>
+<h2 id="源码结构"><a class="markdownIt-Anchor" href="#源码结构"></a> 源码结构</h2>
+<p>仓库目录基本沿着上述职责划分。下面保留与核心执行链路有关的部分，路径均以仓库根目录为起点。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line">CyberStrikeAI/</span><br><span class="line">├── cmd/server/              # 服务启动入口</span><br><span class="line">├── internal/</span><br><span class="line">│   ├── app/                 # 应用组装、路由和工具注册</span><br><span class="line">│   ├── handler/             # HTTP 接口、对话与任务入口</span><br><span class="line">│   ├── agent/               # Agent 公共能力、工具调用与记录</span><br><span class="line">│   ├── agents/              # 智能体定义的加载与管理</span><br><span class="line">│   ├── multiagent/          # 单/多智能体运行适配、委派和上下文组装</span><br><span class="line">│   ├── agentruntime/        # Go 与 Pi 的协议、进程池、会话锁</span><br><span class="line">│   ├── deepassessment/     # 深度测评调度、状态迁移与恢复</span><br><span class="line">│   ├── workflow/           # 工作流图执行与检查点</span><br><span class="line">│   ├── mcp/                # 内部工具服务与外部 MCP 接入</span><br><span class="line">│   ├── security/           # 认证、安全工具执行和进程作用域</span><br><span class="line">│   ├── toolguard/          # 工具调用拦截规则</span><br><span class="line">│   ├── processguard/       # 进程生命周期与清理</span><br><span class="line">│   ├── project/            # 项目范围与事实上下文</span><br><span class="line">│   ├── knowledge/          # 知识索引、向量检索与重排</span><br><span class="line">│   ├── pluginhub/          # 能力应用的安装、运行和网关</span><br><span class="line">│   └── database/           # SQLite 表结构与数据访问</span><br><span class="line">├── runtime/pi/             # TypeScript 实现的 Pi 工作进程</span><br><span class="line">├── web/frontend/           # React 前端源码</span><br><span class="line">├── web/static/             # 静态资源与前端构建产物</span><br><span class="line">├── agents/                 # 主代理、子代理的 Markdown 定义</span><br><span class="line">├── roles/                  # 角色配置</span><br><span class="line">├── skills/                 # 技能指令与配套资源</span><br><span class="line">├── tools/                  # 本地安全工具的 YAML 定义</span><br><span class="line">└── scripts/                # 构建与运行辅助脚本</span><br></pre></td></tr></table></figure>
+<p>其中，<code>internal/</code> 主要存放机制，根目录下的 <code>agents/</code>、<code>roles/</code>、<code>skills/</code> 和 <code>tools/</code> 主要存放可加载的配置与内容。例如，调整一个专家的职责通常涉及智能体定义；改变委派时如何建立会话，则要进入运行适配层。</p>
+<p>应用组装集中在 <code>internal/app/app.go</code>。启动时，后端准备 Pi 运行环境、打开数据库、挂载认证与权限、注册工具，再初始化外部 MCP、知识库和其他业务模块。读懂这里的初始化关系，有助于把后续各模块放回完整架构中。</p>
+<h2 id="智能体运行时"><a class="markdownIt-Anchor" href="#智能体运行时"></a> 智能体运行时</h2>
+<h3 id="运行上下文"><a class="markdownIt-Anchor" href="#运行上下文"></a> 运行上下文</h3>
+<p>一个智能体执行任务，需要的不只是用户输入，还包括模型配置、系统指令、历史上下文和可用工具。CyberStrikeAI 先在 Go 中准备这些信息，再交给 Pi。</p>
+<p><code>internal/multiagent/pi_runner.go</code> 中的 <code>piRun.run</code> 是重要的衔接点。它汇总本次可用的工具，确定会话存储位置，并构造 <code>agentruntime.Request</code>。请求中的核心内容包括：</p>
+<ul>
+<li><strong>模型配置</strong>：模型名称、服务地址、凭据、上下文窗口和相关生成参数。</li>
+<li><strong>任务上下文</strong>：系统指令、本次消息，以及需要接入的历史或项目上下文。</li>
+<li><strong>工具目录</strong>：工具名称、说明、参数结构，以及运行时需要的附加信息。</li>
+<li><strong>运行配置</strong>：会话目录、轮数限制、技能路径和工具搜索等选项。</li>
+</ul>
+<p>工具目录描述的是“有哪些操作、参数是什么”。具体的执行函数保留在 Go 中，由后续的工具回调触发。这样，模型能够选择操作，后端仍然掌握实际执行入口。</p>
+<h3 id="模型与工具循环"><a class="markdownIt-Anchor" href="#模型与工具循环"></a> 模型与工具循环</h3>
+<p>准备完成后，Go 通过 <code>agentruntime.Pi.Run</code> 调用工作进程。Pi 以 SDK 的形式运行在这个 Node.js 进程中，使用 <code>createAgentSession</code> 建立或打开会话，随后进入模型与工具之间的循环。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">Go 运行适配层           Pi 工作进程               模型服务</span><br><span class="line">     │                      │                       │</span><br><span class="line">     ├─ run：配置与任务 ────&gt;│                       │</span><br><span class="line">     │                      ├─ 上下文与工具定义 ────&gt;│</span><br><span class="line">     │                      │&lt;── 文本或工具调用 ─────┤</span><br><span class="line">     │&lt;─ tool_call ──────────┤                       │</span><br><span class="line">     │                      │                       │</span><br><span class="line">     ├─ 执行工具、记录结果   │                       │</span><br><span class="line">     ├─ tool_result ────────&gt;│                       │</span><br><span class="line">     │                      ├─ 工具结果与后续上下文 &gt;│</span><br><span class="line">     │&lt;─ event：运行进展 ────┤                       │</span><br><span class="line">     │&lt;─ result：本轮结果 ───┤                       │</span><br></pre></td></tr></table></figure>
+<p>模型一次回复后，可能需要继续调用工具。Pi 会把工具结果放回上下文，再向模型发起下一次请求，直到本轮结束或被取消。Go 同时接收文本、工具进展等事件，保存过程记录，并通过 SSE 等方式更新界面。</p>
+<p>为了让工具操作接受平台的执行管理，<code>runtime/pi/src/worker.ts</code> 在创建 Pi 会话时做了以下处理：</p>
+<ul>
+<li><strong>内置工具配置</strong>：设置 <code>noTools: &quot;builtin&quot;</code>，关闭 Pi 默认提供的内置工具。Shell、文件读写等操作由平台提供对应实现，使这些操作进入 Go 的执行路径。</li>
+<li><strong>平台工具注册</strong>：将 Go 传入的工具定义注册为 <code>customTools</code>。每个定义包含名称、用途说明和参数结构，供模型判断何时使用、需要传入什么参数；实际执行逻辑仍保留在 Go 中。</li>
+<li><strong>调用转发</strong>：<code>hostTool</code> 为每个工具包装一个执行函数。模型选择工具后，这个函数将工具名、参数和调用标识封装为 <code>tool_call</code> 消息，通过进程通信交给 Go，并等待执行结果。</li>
+<li><strong>结果返回</strong>：Go 在相应执行路径中处理权限、审批、实际操作和记录，再通过 <code>tool_result</code> 返回结果。Pi 按调用标识找到对应的等待请求，将结果加入会话上下文，供模型继续分析。</li>
+</ul>
+<p>Pi 仍承担自己的运行时能力，例如工具搜索，以及按配置启用的 codemode。codemode 可以在运行时组合操作，但其中调用宿主工具的部分仍然回到 Go。当前工作进程还显式设置了普通 Agent 工具调用的顺序执行策略；系统的任务并发则由外层调度管理。</p>
+<h3 id="会话与进程"><a class="markdownIt-Anchor" href="#会话与进程"></a> 会话与进程</h3>
+<p>长任务需要保留上下文，但每次运行都重新启动 Node.js 又会增加开销。系统分别处理这两个问题。</p>
+<p><strong>会话保存在文件中。</strong> Pi 使用 <code>SessionManager</code> 管理 JSONL 会话记录；Go 根据业务对话、Agent 标识和执行分支确定会话目录。后续运行可以重新打开会话，继续已有上下文。Pi 还根据输入预算执行上下文压缩，减少历史内容对模型窗口的占用。</p>
+<p><strong>工作进程通过进程池复用。</strong> <code>internal/agentruntime/pool.go</code> 保存可复用的 Pi 工作进程，减少启动成本。正常结束且满足复用条件的进程才会回到池中；取消、超时或协议异常等情况会使进程被销毁。</p>
+<p>因此，进程池解决的是运行开销，会话文件解决的是上下文延续。更换工作进程不等于丢失会话；保留工作进程也不意味着任务状态只存在于内存中。Go 还对同一会话目录加锁，避免并发运行同时修改会话记录。</p>
+<h3 id="多智能体委派"><a class="markdownIt-Anchor" href="#多智能体委派"></a> 多智能体委派</h3>
+<p>一项测试可能包含接口梳理、风险验证和报告整理等不同工作。多智能体模式允许主代理把其中一部分交给子代理处理，再根据返回结果安排后续工作。例如，主代理可以先委派一个子代理梳理接口，收到结果后，再决定哪些接口需要进一步检查。</p>
+<p><strong>主代理与子代理之间的分工由 CyberStrikeAI 的 Go 代码组织，每个代理自身的模型交互与工具循环仍由 Pi 执行。</strong> 这里的 <code>task</code> 是项目在 Go 中定义并提供给 Pi 的工具，用于连接主代理和子代理。</p>
+<p>这次分工在代码中通过以下过程完成：</p>
+<ul>
+<li><strong>任务委派</strong>：主代理调用 <code>task</code> 工具，填写子代理名称和具体要求，例如“整理目标站点的接口及其用途”。Go 根据名称找到子代理配置，读取它的职责指令和工具清单。</li>
+<li><strong>独立执行</strong>：Go 为这次委派建立单独的 Pi 会话。子代理结合自身职责、原始用户任务和本次委派要求，调用模型与工具完成工作。它的分析和工具结果保存在自己的会话上下文中。</li>
+<li><strong>结果交回</strong>：子代理结束后，Go 将其回复作为 <code>task</code> 的工具结果返回主代理。主代理据此继续分析、安排下一项工作或整理最终结果。</li>
+</ul>
+<p>主代理和子代理虽然分别保存上下文，执行记录仍关联同一个业务对话。因此，平台可以在一项任务中展示整个分工过程，并标明各段进展来自哪个代理。</p>
+<p>项目使用的 Pi 1.7.0 也提供了<a target="_blank" rel="noopener" href="https://github.com/earendil-works/pi/tree/main/packages/coding-agent/examples/extensions/subagent">官方子代理扩展示例</a>：加载该扩展后，可通过 <code>subagent</code> 工具启动独立的 Pi 进程执行任务。CyberStrikeAI 没有加载这个扩展，而是在 Go 中实现委派、工具范围限制和结果汇总，再调用 Pi SDK 运行各个代理，使子代理也沿用平台的会话管理、权限与执行记录机制。</p>
+<p>三种模式都复用上述执行过程，区别在于如何安排分工：</p>
+<ul>
+<li><strong>Deep</strong>：由主代理按任务需要选择子代理，将具体工作交给它执行。</li>
+<li><strong>Plan-Execute</strong>：要求主代理先制定计划，再把步骤逐项交给 <code>executor</code>，根据返回结果调整计划。</li>
+<li><strong>Supervisor</strong>：由主管代理选择具体专家，还提供 <code>transfer_to_agent</code> 工具发起委派。</li>
+</ul>
+<p>这些模式主要改变分工方式，底层仍由 Pi 调用模型、Go 执行工具。</p>
+<p>工具权限也会随委派受到约束：子代理只能使用主代理本次获准使用的工具，并可进一步缩小范围。子代理若绑定了角色且没有自己的工具清单，就使用角色中配置的工具；它的职责指令仍来自子代理自身定义。角色与智能体的配置用途可结合上一篇中的介绍理解。</p>
+<h2 id="工具执行"><a class="markdownIt-Anchor" href="#工具执行"></a> 工具执行</h2>
+<h3 id="工具来源"><a class="markdownIt-Anchor" href="#工具来源"></a> 工具来源</h3>
+<p>智能体分析出下一步要做什么后，还需要工具完成实际操作。例如，扫描端口需要运行扫描器，保存漏洞需要写入平台数据库，读取报告则需要访问文件。这些操作在模型面前都表现为一个可调用的工具，但背后的实现不同。</p>
+<p>每个工具都会向模型说明三件事：<strong>工具叫什么、能做什么、调用时需要哪些参数</strong>。模型据此提出调用请求，Go 再交给对应的程序或处理函数执行。当前工具主要来自以下几类：</p>
+<table>
+<thead>
+<tr>
+<th>工具类别</th>
+<th>具体例子</th>
+<th>平台如何执行</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>命令行安全工具</td>
+<td>使用 Nmap 扫描端口和识别服务</td>
+<td>从 <code>tools/</code> 的 YAML 配置读取命令、默认选项和参数规则，组合参数后启动已安装的程序</td>
+</tr>
+<tr>
+<td>平台业务工具</td>
+<td>登记资产、保存项目事实、记录漏洞</td>
+<td>调用 Go 中的业务处理代码，检查并写入相应数据</td>
+</tr>
+<tr>
+<td>外部服务提供的工具</td>
+<td>已接入 MCP 服务公布的工具</td>
+<td>Go 通过 MCP 连接发送调用请求，由该服务执行并返回结果</td>
+</tr>
+<tr>
+<td>通用命令与文件工具</td>
+<td><code>execute</code> 执行命令，<code>read_file</code> 读取文件，<code>write_file</code> 写入文件</td>
+<td>由 Go 中对应的处理函数执行 Shell 命令或访问文件</td>
+</tr>
+</tbody>
+</table>
+<p>以 Nmap 为例，YAML 配置说明了要运行 <code>nmap</code>、使用哪些默认选项，以及如何将目标和端口等参数传给程序。模型选择参数，Go 负责组织调用，Nmap 完成扫描。部署时仍需安装 Nmap；配置文件只描述调用方法。</p>
+<p>外部工具则通过 MCP 约定通信方式：平台可以向服务查询“提供了哪些工具”，再请求“用这些参数执行某个工具”。这个服务既可以运行在本机，也可以运行在其他机器上。CyberStrikeAI 内部也使用工具服务管理自己的能力，因此判断工具在哪里执行，需要看它对应的实现或服务配置。</p>
+<h3 id="调用控制"><a class="markdownIt-Anchor" href="#调用控制"></a> 调用控制</h3>
+<p>模型提出一次工具调用后，平台还需要检查能否执行，并在执行期间保留记录、响应停止请求。这些工作由 Go 后端完成，具体采用哪些检查取决于工具类型和配置。</p>
+<ul>
+<li><strong>身份与权限</strong>：后端保留执行任务的账号信息，并检查该账号是否有权调用工具。例如，执行本地命令需要专门的权限，不能仅凭模型提出调用就直接运行。</li>
+<li><strong>人机协同</strong>：启用 HITL（Human-in-the-Loop）后，需要审批的调用会先暂停，等待审查结果。允许修改参数的模式还可以先调整命令或其他参数，再继续执行。</li>
+<li><strong>调用拦截</strong>：ToolGuard 根据配置的规则检查工具名和参数文本。例如，参数中出现规则禁止的目标时，可以在执行前拦截。它作用于已经接入这项检查的工具调用。</li>
+<li><strong>执行记录</strong>：后端记录调用了什么工具、传入什么参数、返回什么内容，以及成功或失败的状态，并关联到对应的对话或任务，方便后续核对。</li>
+<li><strong>取消与清理</strong>：用户停止任务时，后端向正在执行的工具传递取消信号，并处理该任务启动的本地进程及子进程，避免界面已经停止、后台程序却仍在运行。清理结果不明确时，仍需保留状态供后续核查。</li>
+</ul>
+<p>角色中的工具清单用于限定智能体可以选择哪些工具，上述机制则负责调用时的检查和执行管理。项目范围说明也会提供给模型，指导它选择测试目标；若需要在网络层阻止访问范围外的地址，还需要部署环境中的网络访问控制。</p>
+<h3 id="输出与上下文"><a class="markdownIt-Anchor" href="#输出与上下文"></a> 输出与上下文</h3>
+<p>一次扫描可能返回数千行结果。模型每次能处理的内容有限，如果把这些输出全部放进对话，就会占用大量上下文空间，留给任务要求、历史发现和后续分析的空间随之减少。</p>
+<p>CyberStrikeAI 对较大的工具输出采用“保存到文件、按需读取”的处理方式：</p>
+<ul>
+<li><strong>保存详细输出</strong>：在工具执行或结果处理时，将较大的输出写入文件，保留后续分析需要的内容。</li>
+<li><strong>控制返回长度</strong>：先向模型返回长度受限的内容，并附上完整输出的文件位置，避免一次工具调用塞入过多文本。</li>
+<li><strong>按需读取细节</strong>：智能体需要进一步核对时，可以使用 <code>read_file</code> 等工具分段读取文件，继续分析相关内容。</li>
+</ul>
+<p>例如，一份很长的扫描结果可以先保存为文件，智能体再读取与当前检查相关的部分。用户核对结论时，也可以结合工具执行记录和保存的输出，确认智能体的判断来自哪些实际结果。</p>
+<h2 id="任务调度"><a class="markdownIt-Anchor" href="#任务调度"></a> 任务调度</h2>
+<h3 id="两层循环"><a class="markdownIt-Anchor" href="#两层循环"></a> 两层循环</h3>
+<p>Pi 解决的是“一个智能体接下来做什么”。当一项测评包含多个步骤、依赖关系和验收条件时，还需要另外一层机制判断“哪些步骤可以执行，整项任务是否完成”。</p>
+<p>CyberStrikeAI 把这层调度放在 Go 中。不同入口复用智能体运行时，但各自决定工作的组织方式和生命周期。</p>
+<table>
+<thead>
+<tr>
+<th>组织方式</th>
+<th>Go 层维护的内容</th>
+<th>与智能体运行时的关系</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>对话</td>
+<td>消息、运行状态和过程记录</td>
+<td>为本次输入发起执行，并支持后续输入续接</td>
+</tr>
+<tr>
+<td>批量任务</td>
+<td>持久化队列、子任务状态、并发与定时调度</td>
+<td>为子任务调用单智能体或多智能体执行入口</td>
+</tr>
+<tr>
+<td>工作流</td>
+<td>节点、连线、输入输出与检查点</td>
+<td>Agent 节点调用智能体，普通工具节点可直接执行工具</td>
+</tr>
+<tr>
+<td>深度测评</td>
+<td>目标、意图、依赖、证据与验收状态</td>
+<td>持续安排规划、步骤执行和整体验收</td>
+</tr>
+</tbody>
+</table>
+<p>工作流侧重按定义好的结构推进。<code>internal/workflow/engine.go</code> 会校验图结构、计算节点顺序、拒绝环形依赖，并按工作流及版本缓存编译结果。执行过程结合检查点保存节点状态。</p>
+<p>深度测评则需要根据新发现不断调整后续安排，因此它的调度机制更值得单独展开。</p>
+<h3 id="深度测评引擎"><a class="markdownIt-Anchor" href="#深度测评引擎"></a> 深度测评引擎</h3>
+<p>一项测评通常需要完成多项检查，而且后续工作会随着新发现而变化。例如，检查商城的访问控制时，可能要先整理接口和登录方式，再验证不同账号能否访问彼此的数据。深度测评引擎负责保存这些工作安排，决定哪些可以开始，并跟踪还有哪些没有完成。</p>
+<p>平台把“验证订单接口是否存在越权访问”这样一项有明确方向的检查称为<strong>意图</strong>，在代码中用 <code>Step</code> 表示。一个意图可以包含多次分析、请求和验证；系统会记录它的进度，以及它是否需要等待其他意图先完成。</p>
+<p>整个过程由几部分配合完成：</p>
+<ul>
+<li><strong>规划器安排工作</strong>：根据用户目标、测试范围和已有发现，提出接下来值得检查的方向。例如，先安排接口梳理，再安排依赖接口信息的权限验证。规划器本身只负责提出安排，具体探测交给执行步骤。</li>
+<li><strong>Go 调度步骤</strong>：保存这些意图，检查前置步骤是否完成、当前是否还有执行名额。具备条件的步骤才会启动，需要等待的步骤继续保留在队列中。</li>
+<li><strong>执行智能体完成检查</strong>：为具体步骤运行 Pi 智能体，由它调用工具、分析返回内容、保存发现和证据，再提交这一步的结果。新的发现也可以成为规划器补充后续工作的依据。</li>
+<li><strong>验收环节核对结果</strong>：对照用户目标和验收条件，检查已有结果是否足够。若仍缺少验证或证据，就把缺口交回后续规划；满足条件后，整项测评才可以完成。</li>
+</ul>
+<p>执行某个步骤时，系统会创建或复用它对应的对话，并通过 <code>RunSingleAgent</code> 启动智能体。因此，在对话列表中看到的是各步骤的具体执行过程；深度测评页面则汇总这些步骤的进度、关联和结果。</p>
+<p>规划和验收每次都会建立新的内部 Pi 会话，读取数据库中已经保存的进度、发现和证据，再作出判断。这样，即使上一轮会话已经结束，下一轮仍能知道做过什么、还缺什么。</p>
+<p>为了让 Go 明确知道一步执行到了什么程度，执行智能体需要调用 <code>assessment_result</code> 工具，填写结果摘要、证据引用和以下状态之一：</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>表示的进展</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>completed</code></td>
+<td>当前步骤已经完成，提交结果和对应证据供后端检查</td>
+</tr>
+<tr>
+<td><code>blocked</code></td>
+<td>当前步骤遇到阻碍，暂时无法继续，需要在摘要中说明情况</td>
+</tr>
+<tr>
+<td><code>continue</code></td>
+<td>当前只完成了一部分，保存本轮进展后还需要继续执行这个步骤</td>
+</tr>
+</tbody>
+</table>
+<p>后端依据这份明确的结果更新步骤状态，智能体在对话中说“检查完成”不能代替结果提交。某一步提交 <code>completed</code>，也只表示该步骤完成，整项测评还要经过验收。</p>
+<h3 id="并发与验收"><a class="markdownIt-Anchor" href="#并发与验收"></a> 并发与验收</h3>
+<p>多个步骤可以同时推进，但要先满足各自的前置条件。例如，两个互不依赖的接口检查可以并行；需要登录凭据的检查，则要等待获取凭据的前置步骤完成。Go 根据这些依赖关系和并发数限制，决定何时启动各个步骤。</p>
+<p>并发还会带来另一个问题：模型作出决定需要时间，在它分析期间，任务可能已经有了新进展。例如，规划器正在根据已有接口安排检查，另一个执行中的步骤却发现了新的接口和风险线索。此时，基于旧信息生成的计划就需要结合新发现重新评估。</p>
+<p>为此，系统用修订号和状态变化记录标记任务的变化。规划或验收开始时记下所依据的状态，结果返回后，再核对相关状态是否已经改变。如果结果已经过期，就重新安排规划或验收，让决定依据最新进展作出。</p>
+<p>漏洞发现还要经过证据检查。以“某个订单接口可能存在越权”为例，深度测评会分别处理以下环节：</p>
+<ul>
+<li><strong>漏洞登记</strong>：执行智能体提交漏洞时，需要引用当前意图中实际完成的工具执行记录，例如用于验证的请求和返回内容。后端会检查这些记录是否属于本任务、本意图，不能只凭一段文字描述完成登记。</li>
+<li><strong>独立复核</strong>：由另一条意图重新验证，并提交它自己的工具执行记录和复核结论。这里的独立，是指另一次检查和取证；复述原来的报告不能代替复核。结论可以是确认、否定，或证据仍不足。</li>
+<li><strong>整体验收</strong>：检查结果是否满足用户目标和验收条件。仍在等待复核、或复核后尚无明确结论的漏洞，会阻止测评直接通过验收，需要继续处理相关缺口。</li>
+</ul>
+<p>因此，Pi 结束一次运行，只代表这一轮智能体执行结束。Go 还要检查步骤是否提交了有效结果，并判断整项测评是否达到完成条件；“工具运行成功”“已登记漏洞”和“测评完成”分别表示不同的进展。</p>
+<p>这也体现了深度测评与多智能体 Deep 模式的区别：Deep 模式负责主代理怎样委派子代理；深度测评负责哪些检查可以开始、结果如何保存，以及什么时候能够结束整项任务。</p>
+<h3 id="用量统计"><a class="markdownIt-Anchor" href="#用量统计"></a> 用量统计</h3>
+<p>Token 用量来自 Pi 获取的模型调用数据，由 Go 汇总和保存。普通智能体执行时，Go 从 Pi 的逐轮结束事件中累加输入、输出及缓存用量；深度测评则通过 Pi SDK 的 <code>getSessionStats()</code> 获取会话累计用量，再上报给后端。</p>
+<p>为避免重复计算，深度测评按会话保存上次的统计值，只把新增部分计入任务总量。例如，同一会话先后上报 1 万和 1.3 万 Token，第二次只增加 3000。这里统计的是多次模型调用的累计消耗，与当前上下文占用不同；当前深度测评也不会因为累计 Token 达到某个数值而自动停止，没有任务级的 Token 预算限制。</p>
+<h2 id="数据与恢复"><a class="markdownIt-Anchor" href="#数据与恢复"></a> 数据与恢复</h2>
+<h3 id="状态分层"><a class="markdownIt-Anchor" href="#状态分层"></a> 状态分层</h3>
+<p>长任务既要保留智能体上下文，也要保存可供查询的业务状态，还要留下原始产物。三者用途不同，系统分别存储。</p>
+<table>
+<thead>
+<tr>
+<th>存储内容</th>
+<th>载体</th>
+<th>主要用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>项目、资产、漏洞、对话和工具执行记录</td>
+<td>SQLite</td>
+<td>业务查询、权限控制、结果追踪</td>
+</tr>
+<tr>
+<td>深度测评的意图、调用状态、事实与关系</td>
+<td>SQLite</td>
+<td>调度、证据关联和恢复判断</td>
+</tr>
+<tr>
+<td>Pi 会话历史</td>
+<td>JSONL 文件</td>
+<td>延续智能体上下文，保存会话与压缩记录</td>
+</tr>
+<tr>
+<td>工作流检查点</td>
+<td>文件</td>
+<td>保存工作流执行中的节点状态</td>
+</tr>
+<tr>
+<td>工具完整输出、附件与其他产物</td>
+<td>文件</td>
+<td>保留大体积内容，供后续读取和交付</td>
+</tr>
+</tbody>
+</table>
+<p>业务数据库启用了 SQLite WAL、外键、忙等待和相应事务设置。WAL 支持读操作与写操作更好地并行，但 SQLite 同时仍只有一个写入者；代码通过连接池与事务管理处理这一约束。</p>
+<p>数据库与文件共同构成运行状态。备份或迁移时，仅复制业务数据库无法同时带走 Pi 会话、工作流检查点和工具产物。</p>
+<h3 id="项目上下文"><a class="markdownIt-Anchor" href="#项目上下文"></a> 项目上下文</h3>
+<p>不同任务可能围绕同一个项目执行。如果每次都把历史对话完整复制给模型，内容会迅速膨胀，信息也难以复用。项目事实黑板为此提供了一层独立的共享记录。</p>
+<p><code>internal/project/blackboard.go</code> 构造受长度限制的事实索引，将事实键、摘要及关系等信息放入上下文。需要完整内容时，智能体再调用 <code>get_project_fact</code> 获取详情。</p>
+<p>这种“索引加按需读取”的方式，让项目知识可以跨会话使用，同时控制每次注入的内容量。项目事实、正式漏洞和工具记录仍是不同的数据对象，通过来源、关联标识等建立联系；模型在普通回复中给出的判断，需要经过相应写入操作，才会进入这些业务记录。</p>
+<h3 id="事实更新"><a class="markdownIt-Anchor" href="#事实更新"></a> 事实更新</h3>
+<p>项目中的信息会随环境变化。例如，上次检查时开放的端口可能已经关闭，登录方式可能已经调整，原先确认的漏洞也可能已经修复。保存事实之后，还需要在后续检查中维护它的内容和状态。</p>
+<p><strong>当前实现没有为项目事实设置自动过期时间，也不会定时重新验证每条事实。</strong> 更新主要发生在智能体检查出新情况，或用户主动维护记录时：</p>
+<ul>
+<li><strong>检查中更新</strong>：系统指令要求智能体在确认新发现后及时调用 <code>upsert_project_fact</code>，不必等整项任务结束。同一项目中，每条事实用 <code>fact_key</code> 标识；使用相同的标识写入，就会更新原记录及其更新时间。例如，复测确认服务端口已经变化，可以沿用原事实的标识，更新摘要、详情和相关证据。只有实际调用写入工具，数据库里的事实才会改变。</li>
+<li><strong>失效后废弃</strong>：确认旧记录已经不适用时，智能体可以调用 <code>deprecate_project_fact</code>，有权限的用户也可以在项目事实列表中点击“废弃”。记录会标记为 <code>deprecated</code>，内容仍保留；默认配置下，后续提供给智能体的事实索引会排除它。若以后重新核实有效，可以通过“恢复”操作或相应工具恢复使用。</li>
+<li><strong>人工修正</strong>：有权限的用户可以直接编辑事实。例如，已知测试环境完成了迁移，就可以先修正相关信息，再开展下一轮检查。事实还可标记为“待确认”或“已确认”，表达当前核实程度；“已确认”并不保证它在环境变化后仍然成立。</li>
+</ul>
+<p>深度测评也有一条自动写入路径：智能体提交实际观察后，如果关联了资产和有效的工具执行证据，且执行账号有项目写权限，系统会将其保存为项目中的“待确认”事实。不过，这类观察使用自己的标识，系统不会仅凭内容相似就自动替换其他旧事实，仍需进一步核对和整理。</p>
+<p>事实更新后，后续运行会从数据库重新构建项目索引，智能体也可以通过事实读取工具获取最新内容。已经进入某个运行中会话的旧内容不会因此自动改写。对于可能变化的信息，复用前仍需要结合更新时间、证据和当前环境重新确认；其中，更新时间表示记录最后被修改的时间，并不等于最近一次验证成功的时间。</p>
+<h3 id="中断恢复"><a class="markdownIt-Anchor" href="#中断恢复"></a> 中断恢复</h3>
+<p>恢复任务最棘手的情况，是平台失去响应时，外部操作可能已经发生。例如工具已发出请求，但服务还没保存最终结果就中断了。此时直接重试，可能导致重复操作。</p>
+<p>深度测评会在工具调用开始时记录调用身份和运行状态，结束后更新结果及执行标识。<code>internal/deepassessment/receipts.go</code> 还会在事务中同步调用结果与对应的探索图节点、关系，使界面中的过程关联有数据库记录作为依据。</p>
+<p>恢复时，系统先尝试用已经落库的终态工具记录补齐调用状态。若执行结果或进程清理仍不明确，则保留为不确定状态，要求核对后再重试，而非直接重新执行。</p>
+<p>Pi 侧也可以利用已保存的工具结果修复中断的会话调用。不过，修复会话上下文和恢复业务任务仍是两个步骤：前者让智能体知道发生过什么，后者由 Go 判断哪些工作可以继续、哪些仍需处理。</p>
+<h2 id="知识检索"><a class="markdownIt-Anchor" href="#知识检索"></a> 知识检索</h2>
+<p>任务执行过程中，智能体可能需要参考测试方法、漏洞知识或已有文档。知识库把这些材料转成可检索内容，再通过工具提供给智能体。</p>
+<p>当前实现的主要链路是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">知识内容 → 文本分块 → Embedding 服务 → 向量写入 SQLite</span><br><span class="line">                                                │</span><br><span class="line">查询 → 查询向量 → 相似度计算 → 可选重排 → 结果整理 → Agent</span><br></pre></td></tr></table></figure>
+<p><code>SQLiteIndexer</code> 将文本块及向量写入知识表，检索器读取候选向量并在 Go 中计算余弦相似度。检索流水线还支持按配置进行查询扩展、重排和结果后处理。</p>
+<p>因此，当前知识库不要求另行部署向量数据库。知识数据可以使用独立的 SQLite 数据库，也可以与业务数据共用数据库；Embedding 服务负责生成向量，可选的 Rerank 服务负责重新排列候选结果。</p>
+<p>Skills 则采用另一种机制：加载专题指令与配套资源，引导智能体按某种方法工作。它与知识检索可以配合使用，但技能文件本身不会安装所需的扫描器或外部程序。</p>
+<h2 id="核心依赖"><a class="markdownIt-Anchor" href="#核心依赖"></a> 核心依赖</h2>
+<h3 id="框架与组件"><a class="markdownIt-Anchor" href="#框架与组件"></a> 框架与组件</h3>
+<p>源码中的第三方依赖分别服务于界面、后端、智能体运行和工具接入。以下版本来自当前仓库的依赖声明。</p>
+<table>
+<thead>
+<tr>
+<th>层次</th>
+<th>主要依赖</th>
+<th>在本项目中的作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>后端基础</td>
+<td>Go 1.25.0、Gin 1.9.1</td>
+<td>应用服务、HTTP 路由与中间件</td>
+</tr>
+<tr>
+<td>智能体运行</td>
+<td>Node.js ≥ 22.19.0、Pi AI / Pi Coding Agent 1.7.0</td>
+<td>模型接入、Agent 循环、会话与上下文管理</td>
+</tr>
+<tr>
+<td>运行时构建与 HTTP</td>
+<td>TypeScript 5.9.3、Undici 8.12.4</td>
+<td>编译 Pi 工作进程，支持其 HTTP 通信</td>
+</tr>
+<tr>
+<td>Web 界面</td>
+<td>React 19.3.1、Semi Design 2.105.0、Vite 8.3.8</td>
+<td>界面组件与前端构建</td>
+</tr>
+<tr>
+<td>数据存储</td>
+<td><code>mattn/go-sqlite3</code> 1.14.18</td>
+<td>Go 中的 SQLite 访问</td>
+</tr>
+<tr>
+<td>MCP 接入</td>
+<td>MCP Go SDK 1.3.1</td>
+<td>外部 MCP 客户端接入</td>
+</tr>
+<tr>
+<td>定时与配置</td>
+<td><code>robfig/cron</code> 3.0.1、YAML v3</td>
+<td>定时任务、配置文件解析</td>
+</tr>
+<tr>
+<td>日志</td>
+<td>Zap 1.26.0</td>
+<td>结构化运行日志</td>
+</tr>
+</tbody>
+</table>
+<p>前端还使用 Cytoscape 展示图关系、xterm 展示终端，使用 marked 与 DOMPurify 处理 Markdown 渲染。它们支撑特定界面功能，任务调度和执行状态仍由后端管理。</p>
+<h3 id="外部服务"><a class="markdownIt-Anchor" href="#外部服务"></a> 外部服务</h3>
+<p>代码依赖与部署服务需要分开理解。Pi SDK 是随运行时安装的程序库，模型服务则是执行时需要连接的推理端点；MCP SDK 是客户端组件，外部 MCP 服务则需要按实际配置运行。</p>
+<table>
+<thead>
+<tr>
+<th>服务或运行条件</th>
+<th>何时需要</th>
+<th>与核心系统的关系</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>可用的模型服务</td>
+<td>执行智能体任务时</td>
+<td>提供推理能力，可配置相应渠道</td>
+</tr>
+<tr>
+<td>本地工具及解释器</td>
+<td>使用对应命令行工具时</td>
+<td>承担实际扫描和辅助操作</td>
+</tr>
+<tr>
+<td>外部 MCP 服务</td>
+<td>启用相应 MCP 配置时</td>
+<td>提供额外工具能力</td>
+</tr>
+<tr>
+<td>Embedding 服务</td>
+<td>启用知识库向量索引与检索时</td>
+<td>将文本转换为向量</td>
+</tr>
+<tr>
+<td>Rerank 服务</td>
+<td>启用检索重排时</td>
+<td>改善候选结果排序</td>
+</tr>
+<tr>
+<td>Docker 与应用自身依赖</td>
+<td>安装使用容器后端的能力应用时</td>
+<td>为扩展应用提供运行环境</td>
+</tr>
+</tbody>
+</table>
+<p>核心服务使用 SQLite 和本地文件，不要求 PostgreSQL、Redis 或独立消息队列。Docker 是否需要，则取决于所选部署方式、工具和能力应用。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>CyberStrikeAI 的核心设计，是由 Pi 推进智能体的模型与工具循环，由 Go 管理实际操作、任务生命周期和业务数据。工作流、批量任务与深度测评在这套公共执行机制上组织工作，SQLite 与文件则共同保存结果和恢复所需的状态。</p>
+<p>工具为智能体提供实际操作能力，知识库提供可检索的参考内容。执行过程中产生的发现和证据由平台保存，并用于后续规划、复核与验收，将单次模型交互连接成可持续推进的测试任务。</p>
+<p><em>本文依据仓库提交 <code>e7669f44</code> 的源码与依赖声明整理，核对日期为 2026 年 12 月 1 日。</em></p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/AI/" rel="tag"># AI</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item"></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/01/ai-cyberstrike-01/" rel="next" title="CyberStrikeAI 学习 01：快速入门">
+      CyberStrikeAI 学习 01：快速入门 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%95%B4%E4%BD%93%E6%9E%B6%E6%9E%84"><span class="nav-number">1.</span> <span class="nav-text"> 整体架构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%BA%90%E7%A0%81%E7%BB%93%E6%9E%84"><span class="nav-number">2.</span> <span class="nav-text"> 源码结构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%99%BA%E8%83%BD%E4%BD%93%E8%BF%90%E8%A1%8C%E6%97%B6"><span class="nav-number">3.</span> <span class="nav-text"> 智能体运行时</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BF%90%E8%A1%8C%E4%B8%8A%E4%B8%8B%E6%96%87"><span class="nav-number">3.1.</span> <span class="nav-text"> 运行上下文</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A8%A1%E5%9E%8B%E4%B8%8E%E5%B7%A5%E5%85%B7%E5%BE%AA%E7%8E%AF"><span class="nav-number">3.2.</span> <span class="nav-text"> 模型与工具循环</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BC%9A%E8%AF%9D%E4%B8%8E%E8%BF%9B%E7%A8%8B"><span class="nav-number">3.3.</span> <span class="nav-text"> 会话与进程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93%E5%A7%94%E6%B4%BE"><span class="nav-number">3.4.</span> <span class="nav-text"> 多智能体委派</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B7%A5%E5%85%B7%E6%89%A7%E8%A1%8C"><span class="nav-number">4.</span> <span class="nav-text"> 工具执行</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%B7%A5%E5%85%B7%E6%9D%A5%E6%BA%90"><span class="nav-number">4.1.</span> <span class="nav-text"> 工具来源</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%B0%83%E7%94%A8%E6%8E%A7%E5%88%B6"><span class="nav-number">4.2.</span> <span class="nav-text"> 调用控制</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BE%93%E5%87%BA%E4%B8%8E%E4%B8%8A%E4%B8%8B%E6%96%87"><span class="nav-number">4.3.</span> <span class="nav-text"> 输出与上下文</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6"><span class="nav-number">5.</span> <span class="nav-text"> 任务调度</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%A4%E5%B1%82%E5%BE%AA%E7%8E%AF"><span class="nav-number">5.1.</span> <span class="nav-text"> 两层循环</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%B7%B1%E5%BA%A6%E6%B5%8B%E8%AF%84%E5%BC%95%E6%93%8E"><span class="nav-number">5.2.</span> <span class="nav-text"> 深度测评引擎</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%B9%B6%E5%8F%91%E4%B8%8E%E9%AA%8C%E6%94%B6"><span class="nav-number">5.3.</span> <span class="nav-text"> 并发与验收</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%94%A8%E9%87%8F%E7%BB%9F%E8%AE%A1"><span class="nav-number">5.4.</span> <span class="nav-text"> 用量统计</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%95%B0%E6%8D%AE%E4%B8%8E%E6%81%A2%E5%A4%8D"><span class="nav-number">6.</span> <span class="nav-text"> 数据与恢复</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%8A%B6%E6%80%81%E5%88%86%E5%B1%82"><span class="nav-number">6.1.</span> <span class="nav-text"> 状态分层</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%A1%B9%E7%9B%AE%E4%B8%8A%E4%B8%8B%E6%96%87"><span class="nav-number">6.2.</span> <span class="nav-text"> 项目上下文</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BA%8B%E5%AE%9E%E6%9B%B4%E6%96%B0"><span class="nav-number">6.3.</span> <span class="nav-text"> 事实更新</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%AD%E6%96%AD%E6%81%A2%E5%A4%8D"><span class="nav-number">6.4.</span> <span class="nav-text"> 中断恢复</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%9F%A5%E8%AF%86%E6%A3%80%E7%B4%A2"><span class="nav-number">7.</span> <span class="nav-text"> 知识检索</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E4%BE%9D%E8%B5%96"><span class="nav-number">8.</span> <span class="nav-text"> 核心依赖</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A1%86%E6%9E%B6%E4%B8%8E%E7%BB%84%E4%BB%B6"><span class="nav-number">8.1.</span> <span class="nav-text"> 框架与组件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%A4%96%E9%83%A8%E6%9C%8D%E5%8A%A1"><span class="nav-number">8.2.</span> <span class="nav-text"> 外部服务</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">9.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">321</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
