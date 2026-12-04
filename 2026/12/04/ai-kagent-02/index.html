@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="在上一篇文章中，我们已经学习了 Kagent 的核心概念和基本用法。这篇文章将从总体架构出发，进一步介绍 Kagent 的内部实现。 我们会先了解项目的目录结构和核心组件，再结合源码，沿着 Agent 配置准备、消息执行和状态恢复的过程，说明各个组件的职责与协作关系，以及第三方组件和服务在其中承担的工作。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Kagent 学习 02：核心组件与架构设计">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/04/ai-kagent-02/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="在上一篇文章中，我们已经学习了 Kagent 的核心概念和基本用法。这篇文章将从总体架构出发，进一步介绍 Kagent 的内部实现。 我们会先了解项目的目录结构和核心组件，再结合源码，沿着 Agent 配置准备、消息执行和状态恢复的过程，说明各个组件的职责与协作关系，以及第三方组件和服务在其中承担的工作。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-04T04:34:32.000Z">
+<meta property="article:modified_time" content="2026-12-04T04:36:03.946Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="AI">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/04/ai-kagent-02/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Kagent 学习 02：核心组件与架构设计 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/04/ai-kagent-02/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Kagent 学习 02：核心组件与架构设计
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-04 12:34:32" itemprop="dateCreated datePublished" datetime="2026-12-04T12:34:32+08:00">2026-12-04</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/AI/" itemprop="url" rel="index"><span itemprop="name">AI</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>在<a target="_blank" rel="noopener" href="https://fuchencong.com/2026/12/03/ai-kagent-01/">上一篇文章</a>中，我们已经学习了 Kagent 的核心概念和基本用法。这篇文章将从总体架构出发，进一步介绍 Kagent 的内部实现。</p>
+<p>我们会先了解项目的目录结构和核心组件，再结合源码，沿着 Agent 配置准备、消息执行和状态恢复的过程，说明各个组件的职责与协作关系，以及第三方组件和服务在其中承担的工作。</p>
+<span id="more"></span>
+<h2 id="整体架构"><a class="markdownIt-Anchor" href="#整体架构"></a> 整体架构</h2>
+<p>理解 Kagent，可以先区分三类信息。</p>
+<ul>
+<li><strong>配置</strong>：Agent 使用什么模型、遵循什么指令、具备哪些工具，以及采用哪种运行程序。</li>
+<li><strong>交互记录</strong>：用户发出的消息、任务的执行状态、Agent 返回的结果。</li>
+<li><strong>运行状态</strong>：执行程序的工作文件、原生会话续接信息，以及恢复执行环境所需的数据。</li>
+</ul>
+<p>这三类信息的用途和生命周期不同。Kagent 将它们分别交给 Kubernetes、PostgreSQL 和 Substrate 管理，再由自己的控制平面协调。</p>
+<table>
+<thead>
+<tr>
+<th>组成部分</th>
+<th>主要职责</th>
+<th>与其他组件的关系</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kubernetes</td>
+<td>通过自定义资源保存 Agent、模板、Harness 等声明式配置</td>
+<td>Kagent 控制平面监听这些资源的变化，准备对应的运行版本</td>
+</tr>
+<tr>
+<td>Kagent 控制平面</td>
+<td>解析配置、管理会话、检查权限、路由请求</td>
+<td>连接 Kubernetes、数据库和执行环境</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>保存运行版本、Session、任务与事件历史</td>
+<td>为会话查找、任务查询和生命周期协调提供依据</td>
+</tr>
+<tr>
+<td>Substrate</td>
+<td>管理执行实例、内部网络、持久目录与快照</td>
+<td>接受控制平面的创建、挂起和恢复请求</td>
+</tr>
+<tr>
+<td>Agent 运行时</td>
+<td>执行指令，调用模型与工具</td>
+<td>运行在 Substrate 实例中，通过平台接口保存任务</td>
+</tr>
+<tr>
+<td>Web UI、CLI 和协议客户端</td>
+<td>配置 Agent、发送消息、查询结果</td>
+<td>通过控制平面的公共接口使用这些能力</td>
+</tr>
+</tbody>
+</table>
+<p>kagent 也提供简单的前端界面：</p>
+
+<h3 id="kubernetes-与-kagent"><a class="markdownIt-Anchor" href="#kubernetes-与-kagent"></a> Kubernetes 与 Kagent</h3>
+<p>这里的两个控制平面处在不同层次。<strong>Kubernetes 控制平面负责集群的资源管理，Kagent 控制平面是在 Kubernetes 上运行、专门管理 Agent 的应用服务。</strong> Kagent 自身可以通过 Deployment 部署，由 Kubernetes 维持其 Pod 的运行；它同时也会访问 Kubernetes API，读取用户提交的 Agent 配置。</p>
+<p>Kubernetes 原生认识 Pod、Deployment 等资源，但并不认识 Agent、AgentTemplate 和 Harness。Kagent 安装时通过 <strong>CRD（CustomResourceDefinition，自定义资源定义）</strong> 注册这些资源类型，声明它们的名称、字段结构和校验规则。注册之后，用户就可以像管理其他 Kubernetes 资源一样，通过 YAML 和 <code>kubectl</code> 创建、查询或修改 Agent。</p>
+<p>CRD 定义的是一种资源类型，用户创建的某个 Agent 则是这种类型的一个资源对象。Kubernetes API Server 负责接收、校验和保存这些对象，并提供变化通知；它不会因为保存了一份 Agent 配置，就自行调用模型或启动 Claude Code。将配置转化为运行行为，是 Kagent 控制器的职责。</p>
+<p>以提交一份 Agent 配置为例，两者的分工如下：</p>
+<ul>
+<li><strong>Kubernetes 接收配置</strong>：用户提交的配置先到达 Kubernetes API Server，由它按照 CRD 中定义的规则校验字段，并保存对应的资源对象。</li>
+<li><strong>Kagent 监听变化</strong>：Kagent 控制平面中的控制器通过 Kubernetes API 监听这些资源的创建、更新和删除事件，获知配置变化。</li>
+<li><strong>Kagent 准备运行版本</strong>：控制器读取 Agent 及其引用的模板、Harness 等资源，解析并编译配置，调用 Substrate 准备执行环境，再把就绪状态写回 Agent 资源。</li>
+<li><strong>Kagent 管理后续交互</strong>：用户发送消息后，平台通过 Session 服务和 A2A 网关组织执行，任务历史写入 PostgreSQL。这些交互记录不会逐条保存为 Kubernetes 资源。</li>
+</ul>
+<p>因此，Kubernetes 为 Kagent 提供声明式 API 和集群运行基础，Kagent 在此之上实现 Agent 特有的配置处理、会话管理和任务调用。CRD 与控制器连接了这两个层次：前者定义用户能声明什么，后者负责让声明生效。</p>
+<p>Kagent 控制平面内部虽然有多个组件，但这些组件并不各自对应一个独立服务。当前应用在启动时统一组装控制器、业务服务、A2A 网关和 gRPC 服务。目录中的包划分主要表达代码职责，不能直接等同于部署拓扑。</p>
+<h3 id="substrate"><a class="markdownIt-Anchor" href="#substrate"></a> Substrate</h3>
+<p><strong><a target="_blank" rel="noopener" href="https://github.com/kagent-dev/substrate">Substrate</a></strong> 是 Kagent 使用的执行后端。它把一个可启动、可挂起、可恢复的执行实例称为 <strong>Actor</strong>。后文中的 Actor，指的就是实际承载 Agent 程序的实例。</p>
+<p>Agent 配置准备完成后，还需要有地方运行程序、保存工作文件，并在后续交互时恢复执行环境。这些工作由 Substrate 承担。Kagent 控制平面调用它的接口创建和管理 Actor，通过其内部网络访问运行中的 Agent，并使用持久目录和快照保留需要恢复的状态。</p>
+<p>两者的分工是：Kagent 管理会话与任务，决定使用哪份配置、请求交给哪个实例，以及何时可以挂起；Substrate 负责执行实例的创建、挂起、恢复和快照存储。Session 与任务历史仍保存在 PostgreSQL 中，由 Kagent 管理。</p>
+<h2 id="目录结构"><a class="markdownIt-Anchor" href="#目录结构"></a> 目录结构</h2>
+<p>仓库包含平台服务端、Agent 运行时、客户端和安装工具。与主架构有关的目录如下：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">kagent</span><br><span class="line">├── go</span><br><span class="line">│   ├── api          Kubernetes API 类型、客户端与协议生成代码</span><br><span class="line">│   ├── core         控制平面、CLI、安装逻辑与数据库迁移</span><br><span class="line">│   ├── adk          Go Agent 开发套件及运行时</span><br><span class="line">│   ├── harness      Codex、Claude Code 适配器与公共执行机制</span><br><span class="line">│   ├── sandbox      独立沙箱中的进程和文件服务</span><br><span class="line">│   └── pkg          日志、遥测等共享基础代码</span><br><span class="line">├── python</span><br><span class="line">│   ├── packages     Python SDK、运行时与框架集成</span><br><span class="line">│   └── samples      Python 使用示例</span><br><span class="line">├── proto            公共接口、运行时接口及进程配置的协议定义</span><br><span class="line">├── ui               Web UI</span><br><span class="line">├── helm             Helm 模板与 CRD 安装文件</span><br><span class="line">├── telemetry        遥测属性和指标的统一定义</span><br><span class="line">├── examples         配置与接入示例</span><br><span class="line">├── scripts          构建和开发辅助脚本</span><br><span class="line">└── docs             架构与开发文档</span><br></pre></td></tr></table></figure>
+<p>其中，<code>go/core</code> 是控制平面的主体。程序从 <code>cmd</code> 启动，由 <code>pkg/app</code> 完成依赖组装，再把工作交给 <code>internal</code> 下的各个包。</p>
+<table>
+<thead>
+<tr>
+<th>核心包</th>
+<th>负责的工作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>controller</code></td>
+<td>监听资源变化，准备运行版本，更新 Agent 状态</td>
+</tr>
+<tr>
+<td><code>translator</code></td>
+<td>解析资源引用，把 Agent 配置转换为运行时输入</td>
+</tr>
+<tr>
+<td><code>service</code></td>
+<td>组织会话、检查点、任务存储、沙箱等业务流程</td>
+</tr>
+<tr>
+<td><code>grpcserver</code>、<code>httpserver</code></td>
+<td>接收协议请求，处理认证和请求转换</td>
+</tr>
+<tr>
+<td><code>a2agateway</code></td>
+<td>提供公共 A2A 入口，把调用转发给会话对应的 Actor</td>
+</tr>
+<tr>
+<td><code>database</code></td>
+<td>保存业务状态，通过 SQL 和事务维护数据一致性</td>
+</tr>
+<tr>
+<td><code>substrate</code></td>
+<td>封装执行实例、快照和内部连接的操作</td>
+</tr>
+<tr>
+<td><code>egress</code></td>
+<td>处理出站访问目标和凭据绑定</td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td>将 Agent 调用、会话和沙箱等能力开放为 MCP 工具</td>
+</tr>
+</tbody>
+</table>
+<p>这些包可以沿两条主线理解。</p>
+<p>一条是<strong>配置准备</strong>：控制器观察到配置变化，编译器生成运行输入，控制器再向 Substrate 提交执行模板。</p>
+<p>另一条是<strong>任务执行</strong>：协议入口接收请求，业务服务确定会话和权限，网关连接 Actor，运行时执行任务并保存记录。</p>
+<p>前端与 CLI 都使用平台提供的接口。Web UI 由 React、TypeScript 和 Vite 构建，通过 Connect 浏览器客户端使用 gRPC-Web。Python 部分主要用于编写和接入 Agent，包含 ADK、LangGraph、CrewAI、OpenAI Agents 等集成包。</p>
+<h2 id="配置与运行版本"><a class="markdownIt-Anchor" href="#配置与运行版本"></a> 配置与运行版本</h2>
+<h3 id="配置对象"><a class="markdownIt-Anchor" href="#配置对象"></a> 配置对象</h3>
+<p>Agent 的指令和工具经常需要复用，而运行程序、镜像和计算资源通常由平台统一维护。如果把它们混在同一份配置中，复用业务行为时也会复制部署设置，修改运行环境时又容易影响业务定义。</p>
+<p>Kagent 用三个 Kubernetes 资源区分这些职责：</p>
+<table>
+<thead>
+<tr>
+<th>资源</th>
+<th>描述的内容</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AgentTemplate</code></td>
+<td>模型、指令、工具、技能和插件等行为配置</td>
+<td>多个 Agent 复用一份行为定义</td>
+</tr>
+<tr>
+<td><code>Harness</code></td>
+<td>运行程序的选择，以及镜像、资源池、快照位置等设置</td>
+<td>平台统一提供 Claude Code、Codex 等运行方式</td>
+</tr>
+<tr>
+<td><code>Agent</code></td>
+<td>一份行为配置与一个 Harness 的组合</td>
+<td>为用户提供可调用的 Agent 身份</td>
+</tr>
+</tbody>
+</table>
+<p>Agent 可以引用 AgentTemplate，也可以直接内联完整的行为配置，两种方式只能选择一种。Harness 则通过 <code>harnessRef</code> 引用。</p>
+<p><strong>Harness 是配置资源，Claude Code 或 Codex 是它所选择的运行程序。</strong> 例如，一份 Harness 可以选择 Claude Code，并引用平台准备好的计算资源池；Agent 引用这份 Harness 后，自己的指令和工具就会被转换为 Claude Code 所需的配置。</p>
+<p>模型和外部工具也有独立的配置对象。<code>ModelConfig</code> 描述模型及服务连接设置，<code>RemoteMCPServer</code> 描述 MCP 服务连接，Agent 再通过引用使用它们。这些引用便于复用，但运行程序需要的是完整输入，因此还要经过一次解析和转换。</p>
+<h3 id="配置编译"><a class="markdownIt-Anchor" href="#配置编译"></a> 配置编译</h3>
+<p>这部分工作由 <code>translator</code> 完成。源码中的 <code>Compiler.CompileAgent</code> 从 Agent 出发，解析模板和 Harness，再收集模型、指令、MCP 工具等依赖，最后调用对应的 Harness 编译器。</p>
+<p>这里的“编译”指的是<strong>配置转换</strong>，不是编译 Agent 程序本身。</p>
+<ul>
+<li>kagent 运行时需要 ADK 能够读取的配置。</li>
+<li>Codex 需要自己的模型、指令和工具配置。</li>
+<li>Claude Code 需要自己的配置文件和启动输入。</li>
+<li>BYO 支持自定义运行时镜像，但运行时必须遵循 Kagent 的私有 A2A 接口约定。</li>
+</ul>
+<p>各类程序支持的能力并不完全相同。编译器因此还负责检查配置组合，遇到不支持的能力时报告错误或兼容性警告。</p>
+<p>为了跟踪这些依赖，控制器使用 Istio 提供的 KRT 集合库组织 Kubernetes 输入。某个被引用的模型或模板发生变化后，依赖它的 Agent 配置会重新计算。这里使用的是 KRT 库，并不意味着必须安装 Istio 服务网格。</p>
+<p>编译结果形成一个不可变的运行版本，由摘要标识。它记录本次运行需要的配置及来源，后续 Session 会固定引用其中一个已经准备好的版本。</p>
+<h3 id="运行准备"><a class="markdownIt-Anchor" href="#运行准备"></a> 运行准备</h3>
+<p>生成配置之后，还需要确认执行环境能够启动。编译器只负责生成结果，实际创建资源由控制器完成。</p>
+<p>控制器将编译结果转换为 Substrate 的 <strong>ActorTemplate</strong>，即执行实例的启动模板，并记录对应的版本信息。Substrate 随后启动准备实例，通常称为 golden actor，用于完成初始化并生成初始快照。</p>
+<p>准备实例通过 BootstrapService 获取与自身身份匹配的启动配置。平台确认初始快照可用后，才会把该版本标记为可供新会话使用。</p>
+<p>这个过程将配置提交和配置可用区分开来：引用错误、运行配置不兼容、初始化失败，都可能导致新版本尚未就绪。如果 Agent 已有成功版本，新版本准备失败时仍保留此前的成功版本。</p>
+<h3 id="会话与版本"><a class="markdownIt-Anchor" href="#会话与版本"></a> 会话与版本</h3>
+<p>配置发布之后，已有会话仍然需要保持行为稳定。否则，用户连续发送两条消息，中间一次提示词更新就可能改变后续任务的处理方式。</p>
+<p>Kagent 的处理方式是：<strong>Session 在创建时固定运行版本，新会话使用届时选定的成功版本，已有会话继续使用原版本。</strong></p>
+<p>这里固定的是行为和运行输入。显式 <code>EgressPolicy</code> 的授权变化另有更新机制，可以作用于已有执行实例。因此，会话固定版本并不意味着它永远保留创建时的全部外部访问权限。</p>
+<h2 id="会话与消息调用"><a class="markdownIt-Anchor" href="#会话与消息调用"></a> 会话与消息调用</h2>
+<h3 id="session-的职责"><a class="markdownIt-Anchor" href="#session-的职责"></a> Session 的职责</h3>
+<p>Agent 定义了可调用的能力，但同一个 Agent 可以被不同用户、不同对话反复使用。平台需要一个对象，把每段对话与自己的历史、配置版本和运行实例关联起来。这个对象就是 <strong>Session</strong>。</p>
+<p>Session 保存在 PostgreSQL 中，通过 gRPC 管理，并不是 Kubernetes 自定义资源。它记录会话身份、创建者、固定的运行版本，以及关联的 Actor 和生命周期状态。A2A 中的 <code>contextId</code> 对应 Session ID，后续消息据此继续同一段对话。</p>
+<p>这种关联让外部调用者使用稳定的会话身份。执行实例的启动、挂起和恢复由平台管理，不需要调用者记住实例地址。</p>
+<h3 id="a2a-网关"><a class="markdownIt-Anchor" href="#a2a-网关"></a> A2A 网关</h3>
+<p>不同框架和程序构建的 Agent，可能使用不同的调用接口、消息格式和任务状态。一个客户端或另一个 Agent 如果要与它们通信，就需要分别适配：怎样提交请求、怎样获取执行进度，以及怎样在等待人工输入后继续任务。</p>
+<p><a target="_blank" rel="noopener" href="https://a2a-protocol.org/latest/topics/what-is-a2a/">A2A（Agent2Agent）</a> 协议为这些交互提供统一约定。调用方可以通过 Agent Card 了解目标 Agent 的能力和入口，再使用标准的消息、任务和事件格式与它协作，无需了解其内部实现。<strong>A2A 解决的是不同 Agent 实现之间的互通问题，也支持客户端应用以同样的方式调用 Agent</strong>。</p>
+<p>有了共同协议，平台还需要一个稳定的访问入口。在 Kagent 中，同一个 Agent 的不同会话可能对应不同 Actor，实例也可能挂起或被替换。如果客户端直接连接这些实例，就必须自己跟踪地址、会话归属和运行状态。<strong>A2A 网关负责承接公共调用，并将请求连接到正确的会话和运行实例，让这些变化留在平台内部。</strong></p>
+<p>因此，A2A 是通信协议，A2A 网关则是 Kagent 实现这一协议的服务端组件。它对外提供 Agent Card、消息发送、任务查询、取消和事件订阅等接口；对内借助 Session 相关业务服务完成权限检查、会话定位和发送协调，再把需要执行的请求转发给 Actor。已保存的任务结果可以通过业务服务从数据库读取。</p>
+<p>对于调用方来说，使用 kagent 运行时、Codex 或 Claude Code 的 Agent，都可以通过同一套接口访问。各运行程序的原生交互方式由运行时适配器处理，网关连接的是适配后提供的 A2A 接口。</p>
+<p>一次消息调用主要经过以下步骤：</p>
+<ol>
+<li><strong>识别目标与调用者。</strong> 网关接收请求，业务服务检查调用者是否有权访问目标 Agent 或已有会话。</li>
+<li><strong>确定会话。</strong> 新对话创建 Session 并固定运行版本；后续消息通过上下文或任务标识找到已有 Session。</li>
+<li><strong>登记发送。</strong> 服务端在数据库中登记本次发送，避免请求尚在途中，后台就把执行实例挂起。</li>
+<li><strong>连接运行实例。</strong> 网关通过 Substrate 的内部路由 Atenet 访问 Actor；实例挂起时，由路由层唤醒。</li>
+<li><strong>执行并记录任务。</strong> Actor 中的运行时调用模型和工具，通过 TaskStore 保存任务状态与事件。</li>
+<li><strong>返回结果。</strong> 网关向调用方返回结果或流式事件，并释放本次发送占用。</li>
+</ol>
+<p>这条链路中，网关负责请求和连接，Session 服务负责会话与执行协调，运行时负责实际任务。三者各自掌握不同的信息，因此没有把全部工作集中到一个消息处理函数中。</p>
+<h3 id="taskstore-与任务历史"><a class="markdownIt-Anchor" href="#taskstore-与任务历史"></a> TaskStore 与任务历史</h3>
+<p>一个任务从开始到结束，可能经历“正在执行”“等待用户输入”“继续执行”“完成”等多个阶段。平台需要保存这些变化，才能让调用方查询当前进度、回看执行过程，而不只是拿到最后一段回答。</p>
+<p>为此，Kagent 提供了名为 <strong>TaskStore</strong> 的 gRPC 接口。Actor 中的运行时通过它，把 A2A 任务的当前状态和执行过程中产生的事件写入 PostgreSQL。每次访问时，服务端都会根据 Actor 的身份检查它是否属于目标 Session，防止一个会话的运行实例读写另一个会话的任务。</p>
+<p>保存过程中还要处理并发更新和网络重试。例如，运行时根据第 3 版任务状态提交更新时，数据库中的任务可能已经变成第 4 版；也可能数据库已经保存成功，但响应在网络中丢失，运行时又发送了一遍相同请求。Kagent 用两项信息区分这些情况：</p>
+<ul>
+<li><strong>预期版本</strong>：运行时声明这次更新基于哪个版本，服务端据此检查状态是否已被其他更新修改，避免旧数据覆盖新数据。</li>
+<li><strong>请求摘要</strong>：服务端根据请求内容计算一个用于比较的指纹。同一版本、同一内容的更新再次到达时，可以识别为重复请求，返回上次保存的结果，避免重复记录事件。</li>
+</ul>
+<p>任务状态和对应事件在同一个数据库事务中保存，要么一起成功，要么都不生效。这样就不会出现“任务状态已经更新，但历史里缺少这次变化”的情况。</p>
+<p>任务结束时，还要区分结果发布和环境保存这两个步骤。运行时完成必要的收尾工作并向平台确认后，平台才对外发布最终结果。随后，后台生命周期工作进程在满足挂起条件时协调 Actor 挂起，并记录用于恢复执行环境的快照。<strong>因此，调用方看到“任务已完成”时，运行环境的快照可能还没有准备好。</strong></p>
+<h2 id="运行时与状态恢复"><a class="markdownIt-Anchor" href="#运行时与状态恢复"></a> 运行时与状态恢复</h2>
+<h3 id="运行时适配"><a class="markdownIt-Anchor" href="#运行时适配"></a> 运行时适配</h3>
+<p>统一 A2A 接口之后，平台仍然需要处理不同 Agent 程序的执行差异。这些差异主要留在 ADK 和 Harness 适配器中。</p>
+<table>
+<thead>
+<tr>
+<th>运行实现</th>
+<th>主要代码</th>
+<th>执行方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>kagent Go 运行时</td>
+<td><code>go/adk</code></td>
+<td>基于 Google ADK 组装模型、工具和 Agent，执行任务</td>
+</tr>
+<tr>
+<td>Codex 运行时</td>
+<td><code>go/harness/codex</code></td>
+<td>启动 Codex App Server，通过 JSON-RPC 驱动任务</td>
+</tr>
+<tr>
+<td>Claude Code 运行时</td>
+<td><code>go/harness/claude</code></td>
+<td>启动 Claude Code，处理流式 JSON 事件与会话续接</td>
+</tr>
+<tr>
+<td>Python 集成</td>
+<td><code>python/packages</code></td>
+<td>为 Python Agent 框架提供接入和运行能力</td>
+</tr>
+</tbody>
+</table>
+<p>Codex 与 Claude Code 的适配器共享一部分执行机制：把原生程序产生的文本、工具调用和状态转换为公共运行事件，再交给共享 A2A 执行层。各自的进程协议和配置处理仍由自己的适配器负责。</p>
+<p>需要用户批准工具调用或补充信息时，执行层将任务置于等待输入状态。用户响应后，适配器负责恢复原生程序的执行流程。这使人工参与成为任务生命周期的一部分。</p>
+<p>源码中的配置编译与运行适配也有明确位置：<code>translator</code> 负责生成运行输入，<code>harness</code> 负责在 Actor 内启动和驱动程序。前者不执行任务，后者不重新解析 Kubernetes 资源。</p>
+<h3 id="历史与私有状态"><a class="markdownIt-Anchor" href="#历史与私有状态"></a> 历史与私有状态</h3>
+<p>保留任务历史，并不等于保留了完整的执行环境。Codex、Claude Code 等程序还有自己的会话续接标识和工作文件，后续执行可能依赖这些内容。</p>
+<p>因此，Kagent 分别保存两类状态：</p>
+<ul>
+<li><strong>公共交互状态</strong>保存在 PostgreSQL 中，包括 Session、任务、事件和结果，供平台查询和管理。</li>
+<li><strong>私有运行状态</strong>保存在 Substrate 的持久目录 <code>DurableDir</code> 中，包括需要跨实例替换保留的原生会话信息和运行文件，由快照支持后续恢复。</li>
+</ul>
+<p>原生程序的会话标识属于内部实现。平台对外仍使用 Session 和 A2A 上下文，不要求用户同时管理另一套会话 ID。</p>
+<p>当一次任务完成，或进入可挂起的等待输入状态后，Session 生命周期工作进程会协调 Actor 挂起，并记录对应的持久数据快照。新交互到来时，再通过 Substrate 恢复执行环境。</p>
+<p>当前模板采用持久卷数据快照。因此，这里的恢复依赖已保存的数据和运行时续接机制，不应理解为任意进程都能从某条 CPU 指令原地继续执行。</p>
+<h3 id="检查点与派生会话"><a class="markdownIt-Anchor" href="#检查点与派生会话"></a> 检查点与派生会话</h3>
+<p>自动挂起主要服务于下一次继续执行。如果用户希望长期保留某个阶段，再从这一阶段开展新的工作，就需要检查点。</p>
+<p>检查点同时记录两件事：<strong>历史保留到哪里，以及这个位置对应哪份运行快照。</strong> 平台通过 Substrate 的快照标签保留独立副本，避免它随着原实例的后续运行被替换。</p>
+<p>从检查点派生会话时，平台创建新的 Session，复制截至检查点的历史，并从保存的快照建立新的执行实例。新旧会话随后独立推进。</p>
+<p>检查点要求任务已经结束，并且对应快照准备完成。等待用户输入或认证的任务不能直接作为派生起点。另外，快照保存的是平台管理的运行状态；工具已经对外部系统完成的修改，不会因为派生会话而被撤销。</p>
+<h3 id="跨服务一致性"><a class="markdownIt-Anchor" href="#跨服务一致性"></a> 跨服务一致性</h3>
+<p>创建或挂起 Actor，需要同时协调 PostgreSQL 和 Substrate。数据库事务无法把一次远程调用也变成原子操作：网络超时时，远端可能已经完成了请求。</p>
+<p>Session 工作流因此先在数据库中记录操作及其执行权，再调用 Substrate，最后记录结果。重试时根据已保存的进度和实例身份判断下一步，避免无条件重复创建或操作实例。</p>
+<p>远程调用发生在数据库事务之外，不会一直占用数据库锁等待网络响应。对于无法确定结果的生命周期操作，平台会保留协调状态并限制冲突操作，而不是直接假定上次调用失败。</p>
+<p>这部分逻辑解释了 <code>service</code>、<code>database</code> 和 <code>substrate</code> 的边界：业务服务决定操作顺序，数据库维护事务约束，Substrate 适配层执行远程操作。</p>
+<h2 id="外部能力与访问边界"><a class="markdownIt-Anchor" href="#外部能力与访问边界"></a> 外部能力与访问边界</h2>
+<h3 id="mcp-的两个方向"><a class="markdownIt-Anchor" href="#mcp-的两个方向"></a> MCP 的两个方向</h3>
+<p>Agent 完成任务需要外部能力，其他应用也可能希望调用 Kagent。因此，MCP 在项目中承担两个方向的接入。</p>
+<p><strong>向外调用工具时</strong>，Agent 通过 <code>RemoteMCPServer</code> 引用工具服务。运行时发现和调用工具，再把结果交给模型继续处理。Kagent 自身不需要实现每一种业务系统的查询接口。</p>
+<p><strong>向外提供能力时</strong>，控制平面的 MCP 服务开放 Agent 调用、会话查询、检查点和独立沙箱等工具。已有 MCP 客户端可以通过这些工具使用 Kagent。底层仍复用 Session 服务和 A2A 网关，避免建立另一套任务执行流程。</p>
+<p>两者与 A2A 的分工也由此清楚：A2A 统一 Agent 的任务交互，MCP 提供工具式接入。一次通过 MCP 发起的 Agent 调用，最终仍进入平台已有的会话和任务体系。</p>
+<p>工具配置还受运行时能力约束。例如，Claude Code 适配器当前支持连接整台 MCP 服务，但尚不能完整强制执行单个工具的选择范围。API 中存在工具筛选字段，并不代表所有运行时都具有相同的筛选能力。</p>
+<h3 id="凭据与出站访问"><a class="markdownIt-Anchor" href="#凭据与出站访问"></a> 凭据与出站访问</h3>
+<p>模型和工具服务经常需要凭据。如果将真实密钥写入运行配置，配置版本、运行目录和快照都可能保存这些密钥，增加管理难度。</p>
+<p>对受支持的 Secret 凭据，Kagent 采用网关注入方式：编译器记录目标地址、请求头和 Secret 引用，运行时只获得占位值；请求经过 Substrate 出站网关时，网关读取对应 Secret 并替换请求头。</p>
+<p>这个设计把“Agent 需要调用哪个服务”和“真实凭据如何交付”分开。模型或 MCP 服务配置决定连接目标，凭据仍由平台管理。这里描述的是 Secret 凭据路径，调用者令牌透传属于另一种认证模式。</p>
+<p><code>EgressPolicy</code> 用于增加明确的外部访问目标，也可以关联出站认证设置。运行身份访问 TaskStore 时，则使用受验证的 Actor 身份，由服务端进一步检查它与 Session 的关系。</p>
+<p>这些机制分别回答两个问题：调用者能否使用某个 Agent 或会话，以及执行中的 Agent 能访问哪些外部服务。配置中引用了一个工具，并不自动等于取得了外部系统的全部权限。</p>
+<h3 id="独立沙箱"><a class="markdownIt-Anchor" href="#独立沙箱"></a> 独立沙箱</h3>
+<p>除了运行 Agent，Kagent 还提供独立沙箱，用于命令执行和文件操作。它由 <code>SandboxTemplate</code> 定义环境，Sandbox 服务管理实例和有效期，<code>go/sandbox</code> 提供实例内的进程、文件能力。</p>
+<p>独立沙箱复用了 Substrate、权限检查和生命周期管理，但有自己的业务服务。这样，临时脚本或文件处理可以直接使用执行环境，无需先构造一段 Agent 对话。</p>
+<h2 id="核心依赖"><a class="markdownIt-Anchor" href="#核心依赖"></a> 核心依赖</h2>
+<p>目录里出现的第三方名称，并不都表示需要额外部署一个服务。理解依赖时，可以区分运行基础设施、程序中的依赖库，以及按场景接入的服务。</p>
+<h3 id="运行基础设施"><a class="markdownIt-Anchor" href="#运行基础设施"></a> 运行基础设施</h3>
+<table>
+<thead>
+<tr>
+<th>依赖</th>
+<th>在 Kagent 中的作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kubernetes</td>
+<td>保存声明式配置，提供资源监听和权限管理基础</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>保存运行版本、会话、任务历史及生命周期操作记录</td>
+</tr>
+<tr>
+<td>Substrate</td>
+<td>提供 Actor、执行模板、内部路由、出站网关和快照能力</td>
+</tr>
+<tr>
+<td>快照存储</td>
+<td>由 Substrate 使用，保存恢复和检查点所需的数据；安装逻辑包含 RustFS 配置支持</td>
+</tr>
+<tr>
+<td>模型服务</td>
+<td>接收运行时发起的推理请求；具体供应商由模型配置和运行时支持情况决定</td>
+</tr>
+</tbody>
+</table>
+<p>其中，Substrate 的 <code>ate-api</code> 负责执行资源管理，Atenet 负责内部访问路由。Kagent 调用这些能力，但会话语义、配置版本选择和任务记录仍由 Kagent 自己管理。</p>
+<p>安装工作由 <code>go/core/pkg/install</code> 组织，CLI 负责接收参数和展示进度。安装流程分别准备 CRD、基础依赖、PostgreSQL、Substrate 和 Kagent，并创建默认资源池及 Harness。这些基础设施并不是全部作为 Kagent Chart 的子 Chart 安装。</p>
+<h3 id="核心依赖库"><a class="markdownIt-Anchor" href="#核心依赖库"></a> 核心依赖库</h3>
+<table>
+<thead>
+<tr>
+<th>依赖</th>
+<th>使用位置与职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kubernetes client-go、controller-runtime</td>
+<td>Kubernetes API 访问、控制器与后台组件运行管理</td>
+</tr>
+<tr>
+<td>Istio KRT</td>
+<td>配置集合、引用依赖跟踪和派生结果计算</td>
+</tr>
+<tr>
+<td>A2A SDK</td>
+<td>任务、消息、事件和协议客户端、服务端实现</td>
+</tr>
+<tr>
+<td>gRPC、Protobuf、Protovalidate</td>
+<td>接口契约、通信和请求字段校验</td>
+</tr>
+<tr>
+<td>MCP Go SDK</td>
+<td>MCP 工具调用及控制平面的 MCP 服务</td>
+</tr>
+<tr>
+<td>Google ADK</td>
+<td>kagent Go 运行时的 Agent 组装和执行基础</td>
+</tr>
+<tr>
+<td>pgx、Goose</td>
+<td>PostgreSQL 连接与查询、数据库结构迁移</td>
+</tr>
+<tr>
+<td>React、Vite、Connect</td>
+<td>Web UI 与浏览器协议接入</td>
+</tr>
+<tr>
+<td>OpenTelemetry</td>
+<td>追踪、指标和日志的采集与导出</td>
+</tr>
+</tbody>
+</table>
+<p>这些库各有作用范围。Google ADK 支撑 kagent 运行时，Codex 和 Claude Code 则通过各自的原生程序执行任务；KRT 用于配置处理，不参与模型推理。</p>
+<h3 id="按需接入的服务"><a class="markdownIt-Anchor" href="#按需接入的服务"></a> 按需接入的服务</h3>
+<p>外部 MCP 服务决定 Agent 能操作哪些业务系统。Kagent Chart 可以按配置安装 <code>kagent-tools</code>，也可以使用已有的远程工具服务。</p>
+<p>长期记忆使用 PostgreSQL 的 pgvector 扩展保存和检索向量，并需要相应的嵌入模型配置。它与 Session 任务历史是两种用途：前者用于检索可复用信息，后者用于保留一次次交互的实际记录。</p>
+<p>身份接入可以结合 OIDC 与 oauth2-proxy；可观测性可以把 OpenTelemetry 数据交给外部采集和存储系统。它们用于接入组织身份体系和分析运行情况，不应与任务数据库混为一谈。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>Kagent 的实现围绕两条流程展开：配置经过解析、编译和准备，成为 Session 可引用的运行版本；消息经过权限检查和会话定位，进入 Actor 执行，再以 A2A 任务和事件的形式保存下来。</p>
+<p>Kubernetes、PostgreSQL 和 Substrate 分别保存配置、交互记录和运行状态。控制器、业务服务、网关与运行时适配器把这些部分连接起来，使不同 Agent 程序能够共享会话管理、任务历史和状态恢复能力。这正是项目在模型与工具执行之外承担的主要工程工作。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/AI/" rel="tag"># AI</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item"></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/03/ai-kagent-01/" rel="next" title="Kagent 学习 01：快速入门">
+      Kagent 学习 01：快速入门 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%95%B4%E4%BD%93%E6%9E%B6%E6%9E%84"><span class="nav-number">1.</span> <span class="nav-text"> 整体架构</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#kubernetes-%E4%B8%8E-kagent"><span class="nav-number">1.1.</span> <span class="nav-text"> Kubernetes 与 Kagent</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#substrate"><span class="nav-number">1.2.</span> <span class="nav-text"> Substrate</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%9B%AE%E5%BD%95%E7%BB%93%E6%9E%84"><span class="nav-number">2.</span> <span class="nav-text"> 目录结构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%85%8D%E7%BD%AE%E4%B8%8E%E8%BF%90%E8%A1%8C%E7%89%88%E6%9C%AC"><span class="nav-number">3.</span> <span class="nav-text"> 配置与运行版本</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%85%8D%E7%BD%AE%E5%AF%B9%E8%B1%A1"><span class="nav-number">3.1.</span> <span class="nav-text"> 配置对象</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%85%8D%E7%BD%AE%E7%BC%96%E8%AF%91"><span class="nav-number">3.2.</span> <span class="nav-text"> 配置编译</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BF%90%E8%A1%8C%E5%87%86%E5%A4%87"><span class="nav-number">3.3.</span> <span class="nav-text"> 运行准备</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BC%9A%E8%AF%9D%E4%B8%8E%E7%89%88%E6%9C%AC"><span class="nav-number">3.4.</span> <span class="nav-text"> 会话与版本</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BC%9A%E8%AF%9D%E4%B8%8E%E6%B6%88%E6%81%AF%E8%B0%83%E7%94%A8"><span class="nav-number">4.</span> <span class="nav-text"> 会话与消息调用</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#session-%E7%9A%84%E8%81%8C%E8%B4%A3"><span class="nav-number">4.1.</span> <span class="nav-text"> Session 的职责</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#a2a-%E7%BD%91%E5%85%B3"><span class="nav-number">4.2.</span> <span class="nav-text"> A2A 网关</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#taskstore-%E4%B8%8E%E4%BB%BB%E5%8A%A1%E5%8E%86%E5%8F%B2"><span class="nav-number">4.3.</span> <span class="nav-text"> TaskStore 与任务历史</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%BF%90%E8%A1%8C%E6%97%B6%E4%B8%8E%E7%8A%B6%E6%80%81%E6%81%A2%E5%A4%8D"><span class="nav-number">5.</span> <span class="nav-text"> 运行时与状态恢复</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BF%90%E8%A1%8C%E6%97%B6%E9%80%82%E9%85%8D"><span class="nav-number">5.1.</span> <span class="nav-text"> 运行时适配</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8E%86%E5%8F%B2%E4%B8%8E%E7%A7%81%E6%9C%89%E7%8A%B6%E6%80%81"><span class="nav-number">5.2.</span> <span class="nav-text"> 历史与私有状态</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A3%80%E6%9F%A5%E7%82%B9%E4%B8%8E%E6%B4%BE%E7%94%9F%E4%BC%9A%E8%AF%9D"><span class="nav-number">5.3.</span> <span class="nav-text"> 检查点与派生会话</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%B7%A8%E6%9C%8D%E5%8A%A1%E4%B8%80%E8%87%B4%E6%80%A7"><span class="nav-number">5.4.</span> <span class="nav-text"> 跨服务一致性</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%A4%96%E9%83%A8%E8%83%BD%E5%8A%9B%E4%B8%8E%E8%AE%BF%E9%97%AE%E8%BE%B9%E7%95%8C"><span class="nav-number">6.</span> <span class="nav-text"> 外部能力与访问边界</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#mcp-%E7%9A%84%E4%B8%A4%E4%B8%AA%E6%96%B9%E5%90%91"><span class="nav-number">6.1.</span> <span class="nav-text"> MCP 的两个方向</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%87%AD%E6%8D%AE%E4%B8%8E%E5%87%BA%E7%AB%99%E8%AE%BF%E9%97%AE"><span class="nav-number">6.2.</span> <span class="nav-text"> 凭据与出站访问</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%8B%AC%E7%AB%8B%E6%B2%99%E7%AE%B1"><span class="nav-number">6.3.</span> <span class="nav-text"> 独立沙箱</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E4%BE%9D%E8%B5%96"><span class="nav-number">7.</span> <span class="nav-text"> 核心依赖</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BF%90%E8%A1%8C%E5%9F%BA%E7%A1%80%E8%AE%BE%E6%96%BD"><span class="nav-number">7.1.</span> <span class="nav-text"> 运行基础设施</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E4%BE%9D%E8%B5%96%E5%BA%93"><span class="nav-number">7.2.</span> <span class="nav-text"> 核心依赖库</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8C%89%E9%9C%80%E6%8E%A5%E5%85%A5%E7%9A%84%E6%9C%8D%E5%8A%A1"><span class="nav-number">7.3.</span> <span class="nav-text"> 按需接入的服务</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">8.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">323</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
