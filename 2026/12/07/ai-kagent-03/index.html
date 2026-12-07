@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="之前我们已经介绍了 Agent、Harness、Session、Task 等概念，并给出了一个两轮订单计算示例。本文继续往前走一步：在三台服务器上从零搭建 Kubernetes 集群，安装 Kagent 与 Substrate，把示例 Agent 真正跑起来，并记录每一步的关键输出和排错过程。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Kagent 学习 03：在生产环境安装 Kagent">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/07/ai-kagent-03/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="之前我们已经介绍了 Agent、Harness、Session、Task 等概念，并给出了一个两轮订单计算示例。本文继续往前走一步：在三台服务器上从零搭建 Kubernetes 集群，安装 Kagent 与 Substrate，把示例 Agent 真正跑起来，并记录每一步的关键输出和排错过程。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-07T08:18:49.000Z">
+<meta property="article:modified_time" content="2026-12-07T08:21:54.657Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="AI">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/07/ai-kagent-03/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Kagent 学习 03：在生产环境安装 Kagent | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/07/ai-kagent-03/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Kagent 学习 03：在生产环境安装 Kagent
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-07 16:18:49" itemprop="dateCreated datePublished" datetime="2026-12-07T16:18:49+08:00">2026-12-07</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/AI/" itemprop="url" rel="index"><span itemprop="name">AI</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>之前我们已经介绍了 Agent、Harness、Session、Task 等概念，并给出了一个两轮订单计算示例。本文继续往前走一步：在三台服务器上从零搭建 Kubernetes 集群，安装 Kagent 与 Substrate，把示例 Agent 真正跑起来，并记录每一步的关键输出和排错过程。</p>
+<span id="more"></span>
+<p>最终验证结果：</p>
+<table>
+<thead>
+<tr>
+<th>轮次</th>
+<th>提交内容</th>
+<th>实际回答</th>
+<th>任务状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一轮</td>
+<td>笔记本 12 元 × 3，签字笔 7 元 × 2</td>
+<td><code>50</code></td>
+<td><code>TASK_STATE_COMPLETED</code></td>
+</tr>
+<tr>
+<td>第二轮</td>
+<td>只把笔记本数量改为 5 本</td>
+<td><code>74</code></td>
+<td><code>TASK_STATE_COMPLETED</code></td>
+</tr>
+</tbody>
+</table>
+<p>两轮使用同一个 Session，<code>contextId</code> 相同，Task ID 不同。</p>
+<h2 id="环境与方案"><a class="markdownIt-Anchor" href="#环境与方案"></a> 环境与方案</h2>
+<p>本次使用三台内网服务器：</p>
+<table>
+<thead>
+<tr>
+<th>角色</th>
+<th>内网 IP</th>
+<th>系统</th>
+<th>内核</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>控制节点</td>
+<td><code>10.2.96.159</code></td>
+<td>Ubuntu 24.04 LTS</td>
+<td>6.8</td>
+</tr>
+<tr>
+<td>工作节点 1</td>
+<td><code>10.2.100.44</code></td>
+<td>Ubuntu 24.04 LTS</td>
+<td>6.8</td>
+</tr>
+<tr>
+<td>工作节点 2</td>
+<td><code>10.2.97.47</code></td>
+<td>Ubuntu 24.04 LTS</td>
+<td>6.8</td>
+</tr>
+</tbody>
+</table>
+<p>工作节点建议至少 16 vCPU、32 GiB 内存；实际容量按 Agent 并发数和镜像缓存规模调整。集群版本：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">k3s        v1.37.3+k3s1</span><br><span class="line">containerd 2.3.7-k3s1</span><br><span class="line">kagent     1.0.1（官方 Chart 与镜像）</span><br><span class="line">Substrate  1.1.0-alpha1</span><br><span class="line">模型       deepseek-flash</span><br></pre></td></tr></table></figure>
+<p>文中节点和镜像仓库使用本文环境的内网地址；代理、模型网关和镜像 digest 等使用 <code>&lt;PROXY_HOST&gt;</code>、<code>&lt;MODEL_GATEWAY_HOST&gt;</code> 这类占位符，请替换为实际值。</p>
+<h3 id="为什么选-k3s"><a class="markdownIt-Anchor" href="#为什么选-k3s"></a> 为什么选 k3s</h3>
+<p>三台机器上都运行着其他 Docker 工作负载。检查宿主 Docker 的 containerd 配置可以发现：</p>
+<figure class="highlight toml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># /etc/docker/daemon.json 或 containerd 配置中的对应项</span></span><br><span class="line"><span class="attr">disabled_plugins</span> = [<span class="string">&quot;cri&quot;</span>]</span><br></pre></td></tr></table></figure>
+<p>这意味着 kubeadm 需要额外调整 Docker/containerd 的 CRI 配置，才能让 Kubernetes 使用宿主容器运行时，容易影响现有业务。k3s 自带 containerd，使用独立的数据目录和服务，不需要改动宿主 Docker，安装和回滚都更简单，因此本次选择 k3s。</p>
+<p>需要说明的是，这是<strong>单控制面</strong>部署：控制节点同时承载 API Server、调度器和内置 SQLite 数据存储。它适合作为生产基线或测试/边缘环境；如果要求控制面高可用，应部署三台 server 节点并使用嵌入式 etcd 或外部数据库，同时把镜像仓库和数据库也做成高可用。本文的 Agent 工作负载本身已经与宿主 Docker 隔离。</p>
+<h3 id="网络现状"><a class="markdownIt-Anchor" href="#网络现状"></a> 网络现状</h3>
+<ul>
+<li>三台服务器位于同一内网，可以直接互通。</li>
+<li>访问公网必须经过 HTTP 代理，本文用 <code>http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</code> 表示。</li>
+<li>内网提供 Docker Hub 镜像代理，本文用 <code>&lt;REGISTRY_MIRROR&gt;</code> 表示。</li>
+<li>模型网关也只能通过代理访问；沙箱不能直接使用宿主代理，需要在“把代理直接放进 allowlist 能通吗”确认边界，在“为什么不让 Egress 网关自己走代理”分析原因，并在“通过中继接入模型网关”完成接入。</li>
+</ul>
+<p>代理和模型网关地址使用占位符；节点与镜像仓库地址直接使用上面的内网 IP，便于对照。</p>
+<p>后文会把代理配置写进 systemd、containerd 和节点上的 atelet，并说明模型访问的特殊处理。</p>
+<h2 id="前置准备"><a class="markdownIt-Anchor" href="#前置准备"></a> 前置准备</h2>
+<h3 id="内核与模块"><a class="markdownIt-Anchor" href="#内核与模块"></a> 内核与模块</h3>
+<p>Substrate 的沙箱运行时会使用 OverlayFS 的 <code>lowerdir+</code> 挂载方式，需要 Linux 6.8 及以上。本环境三台机器的内核均为 6.8，满足要求。</p>
+<p>加载 k3s 需要的模块并设置转发参数：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cat</span> &gt;/etc/modules-load.d/k3s.conf &lt;&lt;<span class="string">&#x27;EOF&#x27;</span></span><br><span class="line">overlay</span><br><span class="line">br_netfilter</span><br><span class="line">vxlan</span><br><span class="line">EOF</span><br><span class="line"></span><br><span class="line"><span class="built_in">cat</span> &gt;/etc/sysctl.d/99-k3s.conf &lt;&lt;<span class="string">&#x27;EOF&#x27;</span></span><br><span class="line">net.bridge.bridge-nf-call-iptables=1</span><br><span class="line">net.bridge.bridge-nf-call-ip6tables=1</span><br><span class="line">net.ipv4.ip_forward=1</span><br><span class="line">EOF</span><br><span class="line"></span><br><span class="line">modprobe overlay</span><br><span class="line">modprobe br_netfilter</span><br><span class="line">sysctl --system</span><br></pre></td></tr></table></figure>
+<h3 id="代理配置"><a class="markdownIt-Anchor" href="#代理配置"></a> 代理配置</h3>
+<p>把代理写进 k3s 的 systemd drop-in，而不是只放在当前 shell 里。这样 k3s 拉取系统镜像、访问外部服务时都会自动使用代理。</p>
+<p>控制节点：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p /etc/systemd/system/k3s.service.d</span><br><span class="line"><span class="built_in">cat</span> &gt;/etc/systemd/system/k3s.service.d/proxy.conf &lt;&lt;<span class="string">&#x27;EOF&#x27;</span></span><br><span class="line">[Service]</span><br><span class="line">Environment=HTTP_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line">Environment=HTTPS_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line">Environment=NO_PROXY=localhost,127.0.0.1,10.2.0.0/16,10.42.0.0/16,10.43.0.0/16,.svc,.cluster.local,&lt;REGISTRY_MIRROR&gt;</span><br><span class="line">EOF</span><br></pre></td></tr></table></figure>
+<p>工作节点把目录换成 <code>/etc/systemd/system/k3s-agent.service.d/</code>，内容相同。</p>
+<p><code>NO_PROXY</code> 中的 <code>10.2.0.0/16</code> 是节点所在的内网网段，<code>10.42.0.0/16</code> 是 k3s 默认的 Pod 网段，<code>10.43.0.0/16</code> 是 Service 网段。漏掉它们会导致节点间、Pod 之间或 Pod 到 API Server 的访问被错误地送进代理。</p>
+<h3 id="磁盘与节点压力"><a class="markdownIt-Anchor" href="#磁盘与节点压力"></a> 磁盘与节点压力</h3>
+<p>kubelet 会根据节点磁盘可用空间和 inode 使用情况设置 <code>node.kubernetes.io/disk-pressure:NoSchedule</code> 污点；带该污点的节点不会再接收新 Pod。部署前应检查 k3s 数据目录、镜像仓库和快照存储所在磁盘：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">df</span> -h /var/lib/rancher/k3s</span><br><span class="line"><span class="built_in">df</span> -ih /var/lib/rancher/k3s</span><br><span class="line">kubectl get nodes -o wide</span><br></pre></td></tr></table></figure>
+<p>空间不足时，节点可能出现 <code>DiskPressure</code> 状态，新 Pod 会一直 Pending。生产环境应持续监控磁盘水位，优先清理可以重建的构建缓存、旧日志和包缓存；不要为了腾空间删除正在使用的数据卷或容器。</p>
+<p>如果集群还承载其他业务，建议给工作节点打标签，并通过 <code>nodeSelector</code> 把 Kagent 组件固定到专用节点，避免与控制面或其他业务争抢资源：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl label node &lt;WORKER_NODE_1&gt; &lt;WORKER_NODE_2&gt; kagent.dev/workload=<span class="literal">true</span></span><br></pre></td></tr></table></figure>
+<p>即使磁盘压力后来解除，也不应依赖污点来做调度隔离；节点标签和 <code>nodeSelector</code> 是更明确的方式。</p>
+<h2 id="安装-k3s"><a class="markdownIt-Anchor" href="#安装-k3s"></a> 安装 k3s</h2>
+<h3 id="安装控制节点"><a class="markdownIt-Anchor" href="#安装控制节点"></a> 安装控制节点</h3>
+<p>在控制节点 <code>10.2.96.159</code> 上执行。安装脚本需要下载二进制，因此当前 shell 也要设置代理：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> HTTP_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line"><span class="built_in">export</span> HTTPS_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line"><span class="built_in">export</span> NO_PROXY=localhost,127.0.0.1,10.2.0.0/16,.svc,.cluster.local</span><br><span class="line"></span><br><span class="line">curl -sfL https://get.k3s.io | \</span><br><span class="line">  INSTALL_K3S_VERSION=v1.37.3+k3s1 \</span><br><span class="line">  INSTALL_K3S_EXEC=<span class="string">&quot;server \</span></span><br><span class="line"><span class="string">    --disable traefik \</span></span><br><span class="line"><span class="string">    --write-kubeconfig-mode 644 \</span></span><br><span class="line"><span class="string">    --node-ip 10.2.96.159 \</span></span><br><span class="line"><span class="string">    --advertise-address 10.2.96.159 \</span></span><br><span class="line"><span class="string">    --tls-san 10.2.96.159&quot;</span> sh -</span><br></pre></td></tr></table></figure>
+<p>这里关闭了 k3s 自带的 Traefik，因为本次不需要 Ingress 控制器；保留它会额外占用资源。<code>--tls-san</code> 让 kubeconfig 中的证书覆盖节点 IP。</p>
+<p>安装完成后确认服务：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">systemctl is-active k3s</span><br><span class="line">KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes</span><br></pre></td></tr></table></figure>
+<p>此时应看到控制节点 Ready（节点名仅为示例）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">NAME            STATUS   ROLES           VERSION</span><br><span class="line">control-plane   Ready    control-plane   v1.37.3+k3s1</span><br></pre></td></tr></table></figure>
+<p>k3s 的发布物只有一个静态二进制，server、agent 以及 kubectl、crictl 等客户端能力都编译在这个二进制里。安装脚本会在 <code>/usr/local/bin</code> 下创建 <code>kubectl</code>、<code>crictl</code> 两个指向 <code>k3s</code> 的软链接；执行 <code>kubectl</code> 时，k3s 根据命令名分派到内置的 kubectl 实现，因此不需要再单独安装一个 kubectl。这样做有三个好处：</p>
+<ul>
+<li><strong>减少安装依赖</strong>：不用额外下载、安装和维护 kubectl。</li>
+<li><strong>避免版本错配</strong>：kubectl 与集群始终来自同一个 k3s 版本，不会出现客户端与服务端版本不一致。</li>
+<li><strong>复用默认配置</strong>：kubectl 直接使用 k3s 生成的 kubeconfig，无需额外指定。</li>
+</ul>
+<p>可以用下面的命令确认：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">readlink</span> -f <span class="string">&quot;<span class="subst">$(command -v kubectl)</span>&quot;</span></span><br></pre></td></tr></table></figure>
+<p>输出应类似 <code>/usr/local/bin/k3s</code>。本环境没有创建 <code>/usr/local/bin/ctr</code>，所以后文使用 <code>k3s ctr</code>。</p>
+<p>控制节点首次启动时还会生成 <code>/etc/rancher/k3s/k3s.yaml</code>。在控制节点以 root 运行时，<code>kubectl</code> 会自动读取这份配置，因此 <code>kubectl get nodes</code> 可以直接执行。</p>
+<p>不过，下文仍然显式设置 <code>KUBECONFIG</code>：一是避免与已有的 kubeconfig 混淆，二是方便把命令复制到其他管理机执行。<code>helm</code> 和 <code>kagent</code> CLI 不是 k3s 自带的工具，不会读取 <code>/etc/rancher/k3s/k3s.yaml</code>；它们按标准规则从 <code>KUBECONFIG</code> 或 <code>~/.kube/config</code> 加载配置，所以需要先指向 k3s 的 kubeconfig：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> KUBECONFIG=/etc/rancher/k3s/k3s.yaml</span><br></pre></td></tr></table></figure>
+<p>如果换成其他管理机操作，把 <code>k3s.yaml</code> 复制过去，并把 <code>server</code> 从 <code>127.0.0.1</code> 改为控制节点地址。</p>
+<h3 id="加入工作节点"><a class="markdownIt-Anchor" href="#加入工作节点"></a> 加入工作节点</h3>
+<p>从控制节点读取加入令牌：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cat</span> /var/lib/rancher/k3s/server/node-token</span><br></pre></td></tr></table></figure>
+<p>令牌属于敏感信息，不要写进脚本或提交到仓库。在两台工作节点上分别执行，<code>--node-ip</code> 换成本机 IP：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">curl -sfL https://get.k3s.io | \</span><br><span class="line">  INSTALL_K3S_VERSION=v1.37.3+k3s1 \</span><br><span class="line">  K3S_URL=https://10.2.96.159:6443 \</span><br><span class="line">  K3S_TOKEN=<span class="string">&#x27;&lt;NODE_TOKEN&gt;&#x27;</span> \</span><br><span class="line">  INSTALL_K3S_EXEC=<span class="string">&quot;agent --node-ip 10.2.100.44&quot;</span> sh -</span><br></pre></td></tr></table></figure>
+<p>另一个工作节点把 <code>--node-ip</code> 换成 <code>10.2.97.47</code>。加入后在控制节点查看（为便于阅读，只保留关键列）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl get nodes -o wide</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">NAME            STATUS   ROLES           VERSION        CONTAINER-RUNTIME</span><br><span class="line">control-plane   Ready    control-plane   v1.37.3+k3s1   containerd://2.3.7-k3s1</span><br><span class="line">worker-1        Ready    &lt;none&gt;          v1.37.3+k3s1   containerd://2.3.7-k3s1</span><br><span class="line">worker-2        Ready    &lt;none&gt;          v1.37.3+k3s1   containerd://2.3.7-k3s1</span><br></pre></td></tr></table></figure>
+<p>（节点名仅为示例；完整 <code>-o wide</code> 输出还包含 <code>INTERNAL-IP</code>、<code>OS-IMAGE</code> 和 <code>KERNEL-VERSION</code>。）</p>
+<p>k3s 会把内嵌组件直接跑在进程里，因此看不到 flannel、kube-proxy 的 DaemonSet，这是正常现象。</p>
+<h2 id="镜像来源与私有仓库"><a class="markdownIt-Anchor" href="#镜像来源与私有仓库"></a> 镜像来源与私有仓库</h2>
+<h3 id="官方镜像"><a class="markdownIt-Anchor" href="#官方镜像"></a> 官方镜像</h3>
+<p>这次直接使用 Kagent 官方发布的稳定版本 <code>1.0.1</code>，不自行构建 controller 和 Harness。官方 chart 引用的镜像如下：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>官方镜像</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>控制面</td>
+<td><code>ghcr.io/kagent-dev/kagent/controller:1.0.1</code></td>
+<td>监听 CRD、编译 Agent、管理 Session 与 Task</td>
+</tr>
+<tr>
+<td>Claude Code Harness</td>
+<td><code>ghcr.io/kagent-dev/kagent/claude-harness@sha256:&lt;DIGEST&gt;</code></td>
+<td>实际执行 Claude Code 任务；digest 由 chart 固定</td>
+</tr>
+<tr>
+<td>UI</td>
+<td><code>ghcr.io/kagent-dev/kagent/ui:1.0.1</code></td>
+<td>官方 chart 默认安装，可用 <code>ui.replicas: 0</code> 关闭</td>
+</tr>
+<tr>
+<td>Substrate Worker</td>
+<td><code>ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0-alpha1</code></td>
+<td>沙箱 Worker，由 <code>substrateWorkerPool.workerImage</code> 指定</td>
+</tr>
+</tbody>
+</table>
+<p>两个 Kagent 镜像职责不同：</p>
+<ul>
+<li><strong>controller</strong>：Kagent 的控制面，监听 Agent、ModelConfig、Harness、WorkerPool 等 CRD，把 Agent 配置编译成 ActorTemplate 快照，管理 Session 与 Task，并通过 gRPC、A2A、MCP 接口对外提供服务。</li>
+<li><strong>Claude Code Harness</strong>：实际执行 Agent 任务的运行时镜像，内部运行 Claude Code；<code>claude-default</code> Harness 资源会引用它。</li>
+</ul>
+<p>官方 chart 自带 <code>files/builtin-harness-images.json</code>，会为内置 Harness 选择匹配版本的镜像；其中 Claude Harness 使用 digest 固定，不需要在 values 中再写一遍。</p>
+<p><strong>Kubernetes 只负责调度 Pod；镜像由节点上的 k3s containerd 拉取，所以每个节点都必须能访问镜像所在的仓库</strong>。在我们的环境中，公网访问必须经过代理，因此官方镜像也通过代理拉取：</p>
+<table>
+<thead>
+<tr>
+<th>镜像</th>
+<th>来源</th>
+<th>本环境拉取方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kagent 控制面、UI、Claude Harness</td>
+<td>GitHub Container Registry</td>
+<td>节点经 HTTP 代理拉取</td>
+</tr>
+<tr>
+<td><code>postgres</code>、<code>rustfs</code> 等</td>
+<td>Docker Hub</td>
+<td>经内网 Docker Hub 镜像代理</td>
+</tr>
+<tr>
+<td>Substrate 组件</td>
+<td>GitHub Container Registry</td>
+<td>经 HTTP 代理</td>
+</tr>
+</tbody>
+</table>
+<h3 id="为什么可能还需要私有仓库"><a class="markdownIt-Anchor" href="#为什么可能还需要私有仓库"></a> 为什么可能还需要私有仓库</h3>
+<p>节点能直接经代理访问 GHCR 时，不需要自建仓库。但如果节点较多、镜像较大，或者需要完全离线，仍建议在集群内放一个私有仓库。<code>registry:2</code> 是 Docker 官方的 Registry v2 实现，对外提供 <code>/v2/</code> HTTP API。启动后，集群就多了一个所有节点都能直连的内网镜像分发点：</p>
+<ul>
+<li><strong>一次推送，多节点复用</strong>：镜像只需推送到仓库一次，三台节点都从内网拉取，不必把镜像 tar 复制到每台节点，也不必让每台节点重复经代理下载。</li>
+<li><strong>拉取更快、失败更少</strong>：内网直连不受代理出口带宽和稳定性的影响，大镜像的拉取时间更短，失败重试也更少。</li>
+<li><strong>隔离外部仓库波动</strong>：Docker Hub 限流、GHCR 故障或代理短暂中断时，已经推送进仓库的镜像仍然可以拉取。</li>
+<li><strong>便于固定版本</strong>：可以按 digest 推送和引用，避免同名 tag 被覆盖后，不同节点拉到不同版本的镜像。</li>
+<li><strong>统一镜像入口</strong>：节点只需要访问一个内网地址；以后替换上游镜像来源，也不用逐台修改节点配置。</li>
+</ul>
+<p>启动一个最简仓库的命令如下：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">docker run -d --restart=always --name kagent-registry \</span><br><span class="line">  -p 5002:5000 registry:2</span><br></pre></td></tr></table></figure>
+<p>这里把宿主机的 <code>5002</code> 映射到容器内的 5000，避免和其他服务冲突。需要注意的是，<code>registry:2</code> 本身不包含 TLS 和认证，数据默认写在容器可写层，删除容器就会丢失；生产环境应挂载持久卷，并配置 TLS、认证、存储后端和备份。</p>
+<h3 id="containerd-如何访问仓库"><a class="markdownIt-Anchor" href="#containerd-如何访问仓库"></a> containerd 如何访问仓库</h3>
+<p><code>registries.yaml</code> 是 k3s 内置 containerd 的仓库配置，不是 Docker 的 <code>daemon.json</code>。它主要做两件事：<code>mirrors</code> 把某个仓库地址映射到一个或多个实际端点，<code>configs</code> 指定这些端点的 TLS 和认证。k3s 启动时读取该文件，所以三台节点都要放同一份，修改后重启对应的 k3s 服务。</p>
+<p>如果使用了私有仓库或内网 Docker Hub 代理，在三台节点上写入 <code>/etc/rancher/k3s/registries.yaml</code>：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">mirrors:</span></span><br><span class="line">  <span class="attr">docker.io:</span></span><br><span class="line">    <span class="attr">endpoint:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">https://&lt;REGISTRY_MIRROR&gt;</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">https://registry-1.docker.io</span></span><br><span class="line">  <span class="attr">&quot;10.2.100.44:5002&quot;:</span></span><br><span class="line">    <span class="attr">endpoint:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;http://10.2.100.44:5002&quot;</span></span><br><span class="line"><span class="attr">configs:</span></span><br><span class="line">  <span class="attr">&quot;10.2.100.44:5002&quot;:</span></span><br><span class="line">    <span class="attr">tls:</span></span><br><span class="line">      <span class="attr">insecure:</span> <span class="literal">true</span></span><br></pre></td></tr></table></figure>
+<p>这段配置对应关系如下：</p>
+<ul>
+<li><code>docker.io</code> 后面跟的是一个 pull-through 镜像代理和官方地址。containerd 按顺序尝试，代理不可用时回退到官方仓库。</li>
+<li><code>&quot;10.2.100.44:5002&quot;</code> 是镜像引用中的仓库前缀。节点拉取 <code>10.2.100.44:5002/...</code> 时，containerd 会按 <code>endpoint</code> 里的地址去请求。</li>
+<li><code>configs.tls.insecure: true</code> 表示接受这个仓库的明文 HTTP 或未受信任证书。生产环境应配置 CA 证书和认证，而不是使用 insecure。</li>
+</ul>
+<p><code>mirrors.endpoint</code> 决定使用 HTTP 还是 HTTPS 端点，<code>configs.tls.insecure</code> 允许 containerd 接受不安全的连接，两者缺一不可。只设置 <code>tls.insecure: true</code>、缺少 <code>mirrors.endpoint</code> 时，containerd 仍会按默认的 HTTPS 去连：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">k3s crictl pull 10.2.100.44:5002/kagent-controller:&lt;TAG&gt;</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">server gave HTTP response to HTTPS client</span><br></pre></td></tr></table></figure>
+<p><code>k3s crictl pull</code> 走 CRI 接口，会使用 <code>registries.yaml</code> 的配置。增加 <code>mirrors.endpoint</code> 指向 HTTP 地址后，拉取才正常。修改后重启对应服务：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">systemctl restart k3s          <span class="comment"># 控制节点</span></span><br><span class="line">systemctl restart k3s-agent    <span class="comment"># 工作节点</span></span><br></pre></td></tr></table></figure>
+<p>如果只是直接拉取 GHCR 上的官方镜像，containerd 不经过私有仓库，只需要给节点配置代理；<code>registries.yaml</code> 主要服务于 Docker Hub 镜像代理和可选的私有仓库。</p>
+<h3 id="可选本地构建镜像"><a class="markdownIt-Anchor" href="#可选本地构建镜像"></a> 可选：本地构建镜像</h3>
+<p>只有在需要验证某个源码提交或做定制时，才需要本地构建。构建完成后，把镜像导入 k3s containerd 并推入私有仓库：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">k3s ctr -n k8s.io images import /tmp/kagent-images.tar</span><br><span class="line"></span><br><span class="line">k3s ctr -n k8s.io images tag \</span><br><span class="line">  &lt;LOCAL_IMAGE&gt; \</span><br><span class="line">  10.2.100.44:5002/kagent-controller:&lt;TAG&gt;</span><br><span class="line"></span><br><span class="line">k3s ctr -n k8s.io images push --plain-http \</span><br><span class="line">  10.2.100.44:5002/kagent-controller:&lt;TAG&gt;</span><br></pre></td></tr></table></figure>
+<p>几个容易混淆的点：</p>
+<ul>
+<li><code>-n k8s.io</code> 是 Kubernetes 使用的 containerd namespace；导入到其他 namespace，kubelet 会看不到镜像。</li>
+<li><code>images tag</code> 不会复制镜像，只是给同一份内容增加一个完整仓库名；Kubernetes 的 <code>image</code> 字段不能只写本地短名。</li>
+<li><code>push --plain-http</code> 明确使用 HTTP 推送；不加这个参数时，<code>ctr</code> 会尝试 HTTPS。推送成功后会打印 digest，可用来固定版本。</li>
+<li><code>docker push</code> 默认也按 HTTPS 访问。让 Docker 接受 HTTP 需要修改全局 <code>daemon.json</code> 并重启 Docker，会影响宿主机上已有容器，因此这里使用 <code>k3s ctr push --plain-http</code>，只影响本次推送。</li>
+</ul>
+<p>生产环境如果选择自行构建，应把构建、Trivy 扫描和 cosign 签名放在 CI 中完成，节点只拉取验证过的镜像。</p>
+<h2 id="安装-kagent"><a class="markdownIt-Anchor" href="#安装-kagent"></a> 安装 Kagent</h2>
+<p>开始安装前，控制节点需要两个不在 k3s 中的工具：Helm 和 <code>kagent</code> CLI；<code>kubectl</code> 已经由 k3s 提供。Helm 负责渲染和安装 chart，<code>kagent</code> CLI 负责编排 CRD、Substrate、PostgreSQL 和主 chart。Helm 按官方文档提前安装，下面从确认 chart 版本开始。</p>
+<h3 id="确认官方-chart-版本"><a class="markdownIt-Anchor" href="#确认官方-chart-版本"></a> 确认官方 Chart 版本</h3>
+<p>先说明几个概念。<strong>Helm chart 是 Kubernetes 应用的安装包，不是容器镜像。</strong> 一个 chart 通常包含：</p>
+<ul>
+<li><code>Chart.yaml</code>：chart 名称、版本和依赖；</li>
+<li><code>values.yaml</code>：默认配置；</li>
+<li><code>templates/</code>：Deployment、Service、RBAC、CRD 等 Kubernetes 资源的模板。</li>
+</ul>
+<p><code>helm install</code> 或 <code>helm upgrade</code> 会把 values 代入模板，渲染成普通的 Kubernetes YAML，再提交给 API Server。容器镜像决定“进程运行什么”，chart 决定“这些进程如何部署、暴露和授权”。Kagent 的 controller、UI、Harness、WorkerPool 以及相关 RBAC，都是通过 chart 组织的。</p>
+<p><strong>OCI 是 chart 的分发方式。</strong> OCI 原本用于分发容器镜像，现在也能存放 Helm chart。<code>oci://ghcr.io/...</code> 表示 Helm 直接从 GHCR 拉取 chart，而不是访问传统的 HTTP chart 仓库。这样 chart 和镜像可以放在同一个 registry，复用同一套认证、权限和网络出口配置。</p>
+<p><strong>为什么要写 <code>--version</code>。</strong> Helm 安装前必须先选定一个 chart 版本。<code>--version 1.0.1</code> 指定的是 chart 包的版本，不是容器镜像的 tag。</p>
+<p><code>Chart.yaml</code> 里还有一个 <code>appVersion</code>，它只是标注这个 chart 打包的应用版本，Helm 不会用它来选择 chart；真正决定下载哪份安装包的是 <code>version</code>。</p>
+<p>对 Kagent 来说，chart 版本会连带决定默认部署内容：</p>
+<ul>
+<li><code>kagent-1.0.1</code> 默认使用 <code>controller:1.0.1</code>、<code>ui:1.0.1</code>；</li>
+<li>Claude Harness 的镜像 digest 写在这个版本 chart 的内置清单里；</li>
+<li><code>kagent-crds</code> 也使用 <code>1.0.1</code>。</li>
+</ul>
+<p>所以，不写 <code>--version</code> 时，Helm 可能选到另一个版本的 chart，最后装出来的 values、镜像和 CRD 都可能与本文不同。把版本固定为 <code>1.0.1</code>，升级时再显式修改，才能保证每次安装结果一致。</p>
+<p>确认 chart 元数据：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">helm show chart oci://ghcr.io/kagent-dev/kagent/helm/kagent --version 1.0.1</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">name: kagent</span><br><span class="line">version: 1.0.1</span><br></pre></td></tr></table></figure>
+<p><code>helm show chart</code> 只读取 <code>Chart.yaml</code>，不会安装任何资源。输出中的 <code>version: 1.0.1</code> 就是 Helm 使用的 chart 版本。</p>
+<p>Kagent 把 CRD 单独打成 <code>kagent-crds</code> chart。CRD 的生命周期和普通资源不同，Helm 默认不会随主 chart 自动升级已有 CRD，拆开后可以独立安装或升级 CRD，再安装 controller。<code>kagent-crds</code> 使用同一个版本，CLI 会从同一个 OCI 仓库拉取 <code>oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds</code> 的 <code>1.0.1</code>。</p>
+<p>控制面镜像、UI 镜像和 Claude Harness 的 digest 都由这个 chart 决定，不需要在节点上构建或手工推送。chart 最终会把这些镜像写进渲染出的 Deployment 或 ActorTemplate 中。</p>
+<h3 id="安装并配置-kagent-cli"><a class="markdownIt-Anchor" href="#安装并配置-kagent-cli"></a> 安装并配置 kagent CLI</h3>
+<p>5.1 确认了要安装哪个版本的 chart。真正执行安装的却不是 chart 本身，而是 <code>kagent</code> CLI。这里容易混淆：<strong><code>kagent</code> 既是平台名，也是命令行工具名。</strong></p>
+<ul>
+<li><strong>Kagent 平台</strong>：安装在集群里的 controller、UI、CRD、Harness、WorkerPool 等，是实际运行 Agent 的部分。</li>
+<li><strong><code>kagent</code> CLI</strong>：运行在控制节点上的命令行工具，用来执行 <code>kagent install</code>、创建 Session、调用 Agent 等操作。它不常驻集群，也不是 controller。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>运行位置</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kagent</code> CLI</td>
+<td>控制节点</td>
+<td>下载 chart、调用 Helm 和 kubectl、初始化数据库；后续发起会话和任务</td>
+</tr>
+<tr>
+<td><code>kagent-controller</code></td>
+<td>集群内 Pod</td>
+<td>监听 CRD，编译 Agent，管理 Session 与 Task</td>
+</tr>
+</tbody>
+</table>
+<p><strong>先安装 CLI。</strong> CLI 不在 chart 中，也不是 k3s 自带，需要在安装 Kagent 之前单独下载到控制节点。当前 shell 需要能访问 GitHub，如果走代理，先设置 <code>HTTP_PROXY</code> 和 <code>HTTPS_PROXY</code>。</p>
+<p>为了把 CLI、配置和 values 放在同一目录，这里安装到 <code>/root/kagent-deploy</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p /root/kagent-deploy</span><br><span class="line">curl -fsSL -o /tmp/get-kagent \</span><br><span class="line">  https://raw.githubusercontent.com/kagent-dev/kagent/v1.0.1/scripts/get-kagent</span><br><span class="line"></span><br><span class="line">PATH=/root/kagent-deploy:<span class="variable">$PATH</span> \</span><br><span class="line">KAGENT_INSTALL_DIR=/root/kagent-deploy \</span><br><span class="line">  bash /tmp/get-kagent --version v1.0.1</span><br></pre></td></tr></table></figure>
+<p>安装脚本会下载对应平台的二进制并校验 SHA256，最后放到 <code>/root/kagent-deploy/kagent</code>。注意参数是 Git tag <code>v1.0.1</code>；chart 的 <code>--version</code> 写 <code>1.0.1</code>。</p>
+<p>确认版本：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /root/kagent-deploy</span><br><span class="line">./kagent version --client</span><br></pre></td></tr></table></figure>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;build_date&quot;</span><span class="punctuation">:</span><span class="string">&quot;...&quot;</span><span class="punctuation">,</span><span class="attr">&quot;git_commit&quot;</span><span class="punctuation">:</span><span class="string">&quot;...&quot;</span><span class="punctuation">,</span><span class="attr">&quot;kagent_version&quot;</span><span class="punctuation">:</span><span class="string">&quot;1.0.1&quot;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+<p>输出中的 <code>kagent_version</code> 应为 <code>1.0.1</code>。后续命令都在 <code>/root/kagent-deploy</code> 下执行，因此统一写成 <code>./kagent</code>。</p>
+<p><strong>再写配置文件。</strong> 一套 Kagent 不只是一个 Helm chart：它还要按顺序安装 CRD、Substrate、PostgreSQL 和 Kagent 主 chart，并写入彼此关联的地址和证书。CLI 把这些步骤编排成一个安装计划；直接用 Helm 也能装，但需要自己完成同样的顺序和参数拼装。</p>
+<p><code>/root/kagent-deploy/cli-config.yaml</code> 是 CLI 的配置文件，不是 Kubernetes 资源清单。它告诉 CLI 用哪个 chart 仓库、哪个版本、哪些 values 文件：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">connection:</span></span><br><span class="line">  <span class="attr">namespace:</span> <span class="string">kagent</span></span><br><span class="line">  <span class="attr">apiUrl:</span> <span class="string">http://localhost:8083</span></span><br><span class="line">  <span class="attr">gatewayUrl:</span> <span class="string">http://localhost:8083</span></span><br><span class="line">  <span class="attr">timeout:</span> <span class="string">1200s</span></span><br><span class="line"><span class="attr">install:</span></span><br><span class="line">  <span class="attr">defaultModelProvider:</span> <span class="string">Anthropic</span></span><br><span class="line">  <span class="attr">kagent:</span></span><br><span class="line">    <span class="attr">repository:</span> <span class="string">oci://ghcr.io/kagent-dev/kagent/helm/</span></span><br><span class="line">    <span class="attr">version:</span> <span class="number">1.0</span><span class="number">.1</span></span><br><span class="line">    <span class="attr">valuesFiles:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/root/kagent-deploy/production-values.yaml</span></span><br><span class="line">  <span class="attr">substrate:</span></span><br><span class="line">    <span class="attr">repository:</span> <span class="string">oci://ghcr.io/kagent-dev/substrate/helm/</span></span><br><span class="line">    <span class="attr">version:</span> <span class="number">1.1</span><span class="number">.0</span><span class="string">-alpha1</span></span><br><span class="line">    <span class="attr">valuesFiles:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/root/kagent-deploy/substrate-values.yaml</span></span><br><span class="line">  <span class="attr">atelet:</span></span><br><span class="line">    <span class="attr">valuesFiles:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/root/kagent-deploy/atelet-values.yaml</span></span><br><span class="line">  <span class="attr">podCertificate:</span></span><br><span class="line">    <span class="attr">repository:</span> <span class="string">oci://ghcr.io/kagent-dev/substrate/helm/</span></span><br><span class="line">    <span class="attr">version:</span> <span class="number">1.1</span><span class="number">.0</span><span class="string">-alpha1</span></span><br></pre></td></tr></table></figure>
+<p>这里的 <code>repository</code> 是 <strong>chart 仓库前缀</strong>，不是镜像仓库。CLI 会在它后面接上 chart 名，拼出完整引用：</p>
+<ul>
+<li><code>oci://ghcr.io/kagent-dev/kagent/helm/</code> + <code>kagent</code> → <code>oci://ghcr.io/kagent-dev/kagent/helm/kagent</code></li>
+<li>同一前缀 + <code>kagent-crds</code> → <code>oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds</code></li>
+</ul>
+<p>然后按 <code>version: 1.0.1</code> 拉取这两个 chart。Substrate 的配置同理，只是前缀换成了 <code>oci://ghcr.io/kagent-dev/substrate/helm/</code>。</p>
+<p><strong><code>kagent</code> CLI 只运行在控制节点上，负责调用 Helm 和 kubectl 完成安装</strong>；安装完成后，集群里运行的是 controller、UI、Harness 等镜像，不会运行 CLI 本身。本文的 CLI 使用 <code>v1.0.1</code>，chart 使用 <code>1.0.1</code>，对应同一个发布版本，便于排查问题时确认两者一致。</p>
+<h3 id="values-文件"><a class="markdownIt-Anchor" href="#values-文件"></a> Values 文件</h3>
+<p><code>production-values.yaml</code> 是交给 Helm 的 <strong>覆盖配置文件</strong>。Chart 自带一份 <code>values.yaml</code> 默认值；这个文件只写需要修改的部分，Helm 渲染时会把两份配置合并，生成最终的 Deployment、Service 等 Kubernetes 资源。它本身不是 Kubernetes 清单，<code>kubectl apply</code> 不会使用它。</p>
+<p>这份文件给安装 Kagent 的运维人员使用：<code>cli-config.yaml</code> 的 <code>valuesFiles</code> 会引用它，执行 <code>kagent install</code> 时 CLI 再把它交给 Helm。因此这里只保留调度、UI 副本数、Harness 开关和 WorkerPool 配置，其他参数继续使用 chart 默认值。</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">controller:</span></span><br><span class="line">  <span class="attr">nodeSelector:</span></span><br><span class="line">    <span class="attr">kagent.dev/workload:</span> <span class="string">&quot;true&quot;</span></span><br><span class="line"><span class="attr">ui:</span></span><br><span class="line">  <span class="attr">replicas:</span> <span class="number">1</span></span><br><span class="line"><span class="attr">kagent-tools:</span></span><br><span class="line">  <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line"><span class="attr">examples:</span></span><br><span class="line">  <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line"><span class="attr">harnesses:</span></span><br><span class="line">  <span class="attr">enabled:</span> <span class="literal">true</span></span><br><span class="line">  <span class="attr">kagent:</span></span><br><span class="line">    <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line">  <span class="attr">codex:</span></span><br><span class="line">    <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line">  <span class="attr">claude:</span></span><br><span class="line">    <span class="attr">enabled:</span> <span class="literal">true</span></span><br><span class="line"><span class="attr">substrateWorkerPool:</span></span><br><span class="line">  <span class="attr">template:</span></span><br><span class="line">    <span class="attr">nodeSelector:</span></span><br><span class="line">      <span class="attr">kagent.dev/workload:</span> <span class="string">&quot;true&quot;</span></span><br></pre></td></tr></table></figure>
+<p>几个关键点：</p>
+<ul>
+<li><strong>controller 镜像由 chart 默认决定</strong>：这里不写 <code>controller.image</code>，chart 会使用 <code>ghcr.io/kagent-dev/kagent/controller:1.0.1</code>。需要替换镜像来源时，再显式设置这一项。</li>
+<li><strong>Harness 镜像由 chart 内置清单决定</strong>：这里不写 <code>config.harnessImages</code>，chart 会把 <code>claude-default</code> 固定到官方 <code>claude-harness</code> digest。只有需要覆盖内置镜像时，才显式设置这一项。</li>
+<li>官方 <code>1.0.1</code> 的 UI 没有 <code>ui.enabled</code> 开关，默认会部署一个副本；不需要 UI 时把 <code>ui.replicas</code> 设为 <code>0</code>。</li>
+<li><code>examples.enabled</code> 必须设为 <code>false</code>。CLI 会强制打开示例，而示例中的 <code>platformAgent</code> 依赖 <code>kagent</code> Harness；本配置关闭了 <code>harnesses.kagent</code>，两者冲突时 Helm 渲染会失败。</li>
+<li><code>harnesses.claude.enabled: true</code> 会创建 <code>claude-default</code>，供本次 Agent 使用。</li>
+<li><code>kagent-controller</code> 和 WorkerPool 都用 <code>nodeSelector</code> 固定到工作节点，避免与控制面或其他业务争抢资源。</li>
+</ul>
+<p><code>atelet-values.yaml</code> 负责节点代理和调度。Atelet 在创建沙箱、拉取运行时资源时也可能访问外网，因此这里同样注入代理：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">atelet:</span></span><br><span class="line">  <span class="attr">nodeSelector:</span></span><br><span class="line">    <span class="attr">kagent.dev/workload:</span> <span class="string">&quot;true&quot;</span></span><br><span class="line">  <span class="attr">extraEnv:</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">HTTP_PROXY</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">HTTPS_PROXY</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">NO_PROXY</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,10.2.0.0/16,&lt;REGISTRY_MIRROR&gt;</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">http_proxy</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">https_proxy</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">no_proxy</span></span><br><span class="line">      <span class="attr">value:</span> <span class="string">localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16,10.2.0.0/16,&lt;REGISTRY_MIRROR&gt;</span></span><br></pre></td></tr></table></figure>
+<p><code>substrate-values.yaml</code> 只调整了模板同步间隔：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">ateApi:</span></span><br><span class="line">  <span class="attr">extraArgs:</span></span><br><span class="line">    <span class="bullet">-</span> <span class="string">--template-resync-interval=250ms</span></span><br></pre></td></tr></table></figure>
+<h3 id="先-dry-run"><a class="markdownIt-Anchor" href="#先-dry-run"></a> 先 dry-run</h3>
+<p>正式安装前先导出 Helm 计划，检查合并后的 values 是否符合预期：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">./kagent --config cli-config.yaml install \</span><br><span class="line">  --dry-run --output-dir /root/kagent-deploy/dryrun</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Wrote Helm commands and values to /root/kagent-deploy/dryrun</span><br></pre></td></tr></table></figure>
+<p>重点确认合并后的 Kagent values 中有：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">controller:</span></span><br><span class="line">  <span class="attr">image:</span></span><br><span class="line">    <span class="attr">registry:</span> <span class="string">ghcr.io</span></span><br><span class="line">    <span class="attr">repository:</span> <span class="string">kagent-dev/kagent/controller</span></span><br><span class="line">    <span class="attr">tag:</span> <span class="number">1.0</span><span class="number">.1</span></span><br><span class="line">  <span class="attr">nodeSelector:</span></span><br><span class="line">    <span class="attr">kagent.dev/workload:</span> <span class="string">&quot;true&quot;</span></span><br><span class="line"><span class="attr">config:</span></span><br><span class="line">  <span class="attr">harnessImages:</span></span><br><span class="line">    <span class="attr">claude:</span> <span class="string">ghcr.io/kagent-dev/kagent/claude-harness@sha256:&lt;DIGEST&gt;</span></span><br><span class="line"><span class="attr">examples:</span></span><br><span class="line">  <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line"><span class="attr">harnesses:</span></span><br><span class="line">  <span class="attr">claude:</span></span><br><span class="line">    <span class="attr">enabled:</span> <span class="literal">true</span></span><br><span class="line">  <span class="attr">kagent:</span></span><br><span class="line">    <span class="attr">enabled:</span> <span class="literal">false</span></span><br><span class="line"><span class="attr">substrateWorkerPool:</span></span><br><span class="line">  <span class="attr">create:</span> <span class="literal">true</span></span><br><span class="line">  <span class="attr">workerImage:</span> <span class="string">ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0-alpha1</span></span><br></pre></td></tr></table></figure>
+<p>如果输出与上面不一致，说明 values 中有显式覆盖，先检查 <code>controller.image</code> 和 <code>config.harnessImages</code>。CLI 还会强制设置 Substrate API 地址、路由地址、Pod 证书和 gRPC reflection 等参数；dry-run 的 <code>install.sh</code> 只是 Helm 命令的导出，实际安装时 CLI 还会额外部署内置 PostgreSQL 并初始化数据库。</p>
+<h3 id="正式安装"><a class="markdownIt-Anchor" href="#正式安装"></a> 正式安装</h3>
+<p>执行安装的 shell 也要设置代理，因为 Helm 需要拉取 <code>oci://ghcr.io/...</code> 的 chart 和镜像清单；同时把 <code>localhost</code> 和集群网段加入 <code>NO_PROXY</code>，避免本地端口转发被代理拦截：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> KUBECONFIG=/etc/rancher/k3s/k3s.yaml</span><br><span class="line"><span class="built_in">export</span> HTTP_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line"><span class="built_in">export</span> HTTPS_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br><span class="line"><span class="built_in">export</span> NO_PROXY=localhost,127.0.0.1,10.2.0.0/16,10.42.0.0/16,10.43.0.0/16,.svc,.cluster.local</span><br></pre></td></tr></table></figure>
+<p>由于 <code>install.defaultModelProvider</code> 配置为 <code>Anthropic</code>，CLI 会在安装前读取并校验 <code>ANTHROPIC_API_KEY</code>，未设置会直接报错。通过标准输入读入，不放在命令行参数或日志里：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">read</span> -rs ANTHROPIC_API_KEY</span><br><span class="line"><span class="built_in">export</span> ANTHROPIC_API_KEY</span><br><span class="line"></span><br><span class="line">./kagent --config cli-config.yaml install</span><br></pre></td></tr></table></figure>
+<p>安装过程包括以下组件：</p>
+<ol>
+<li><code>kagent-crds</code>：Agent、ModelConfig、Harness、EgressPolicy 等 CRD。</li>
+<li><code>substrate-crds</code>：WorkerPool、SandboxConfig 等 CRD。</li>
+<li><code>substrate-podcert</code>：Pod 证书控制器。</li>
+<li><code>substrate-atelet</code>：每个工作节点上的沙箱代理。</li>
+<li><code>substrate</code>：ate-api、router、egress、RustFS、凭据提供者等。</li>
+<li>内置 PostgreSQL：CLI 直接应用 Kubernetes 资源并初始化数据库，不在 Helm 计划中。</li>
+<li><code>kagent</code>：<code>kagent-controller</code>、<code>kagent-ui</code>、默认 Harness 和 WorkerPool。</li>
+</ol>
+<p>安装结束时输出摘要：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">kagent installed successfully</span><br><span class="line"></span><br><span class="line">Next steps:</span><br><span class="line">  Open the UI:       kagent dashboard</span><br><span class="line">  Create an agent:   in the UI, or with kagent apply -f agent.yaml</span><br><span class="line">  The kagent-default, codex-default and claude-default Harnesses are ready</span><br><span class="line">  to use in the kagent namespace.</span><br></pre></td></tr></table></figure>
+<p>这里的提示是模板化的；由于我们关闭了 kagent/codex Harness，集群中实际只有 <code>claude-default</code>。</p>
+<p>查看 Helm release（以下摘录名称、命名空间、状态和 chart 四列）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">KUBECONFIG=/etc/rancher/k3s/k3s.yaml helm list -A</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">NAME              NAMESPACE                        STATUS    CHART</span><br><span class="line">gateway-api-crd   kube-system                      deployed  gateway-api-crd-1.7.1</span><br><span class="line">kagent            kagent                           deployed  kagent-1.0.1</span><br><span class="line">kagent-crds       kagent                           deployed  kagent-crds-1.0.1</span><br><span class="line">substrate         ate-system                       deployed  substrate-1.1.0-alpha1</span><br><span class="line">substrate-atelet  ate-system                       deployed  substrate-atelet-1.1.0-alpha1</span><br><span class="line">substrate-crds    ate-system                       deployed  substrate-crds-1.1.0-alpha1</span><br><span class="line">substrate-podcert podcertificate-controller-system deployed  substrate-podcert-1.1.0-alpha1</span><br></pre></td></tr></table></figure>
+<p><code>gateway-api-crd</code> 是 k3s 自带的 addon，不是本次手动安装的。</p>
+<p>确认实际运行的镜像：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent get deploy kagent-controller kagent-ui \</span><br><span class="line">  -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image \</span><br><span class="line">  --no-headers</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kagent-controller   ghcr.io/kagent-dev/kagent/controller:1.0.1</span><br><span class="line">kagent-ui           ghcr.io/kagent-dev/kagent/ui:1.0.1</span><br></pre></td></tr></table></figure>
+<p>关键 Pod（节选，Pod 名称做了截断）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl get pods -A</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">kagent     kagent-controller-...        1/1  Running</span><br><span class="line">kagent     kagent-ui-...                1/1  Running</span><br><span class="line">kagent     kagent-default-...           1/1  Running</span><br><span class="line">kagent     kagent-postgresql-...        2/2  Running</span><br><span class="line">ate-system ate-api-server-...           2/2  Running   （2 副本）</span><br><span class="line">ate-system ate-controller-...           1/1  Running</span><br><span class="line">ate-system atenet-router-...            1/1  Running</span><br><span class="line">ate-system atenet-egress-...            1/1  Running</span><br><span class="line">ate-system rustfs-...                   1/1  Running</span><br><span class="line">ate-system atelet-...                   2/2  Running   （每个工作节点一个）</span><br><span class="line">ate-system rustfs-bucket-init-...       0/1  Completed</span><br></pre></td></tr></table></figure>
+<p>WorkerPool 也已就绪（为便于阅读，省略 <code>AGE</code> 列）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent get workerpools</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">NAME             DESIRED   REPLICAS   READY   SANDBOXCONFIG    RESOLVED</span><br><span class="line">kagent-default   1         1          1       gvisor-default   True</span><br></pre></td></tr></table></figure>
+<p>如果集群里已经安装过旧版本，不需要重装整个集群，可以直接用官方 chart 升级：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">helm upgrade kagent-crds oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds \</span><br><span class="line">  --version 1.0.1 -n kagent</span><br><span class="line">helm upgrade kagent oci://ghcr.io/kagent-dev/kagent/helm/kagent \</span><br><span class="line">  --version 1.0.1 -n kagent \</span><br><span class="line">  -f /root/kagent-deploy/production-values.yaml</span><br></pre></td></tr></table></figure>
+<p>升级前确认 <code>production-values.yaml</code> 与目标 chart 版本匹配。</p>
+<h2 id="接入模型渠道"><a class="markdownIt-Anchor" href="#接入模型渠道"></a> 接入模型渠道</h2>
+<h3 id="创建-secret-与-modelconfig"><a class="markdownIt-Anchor" href="#创建-secret-与-modelconfig"></a> 创建 Secret 与 ModelConfig</h3>
+<p>我们使用的 LLM 是 <code>deepseek-flash</code>，通过内网的 Anthropic 兼容网关提供。对应到 Kagent 的 ModelConfig：</p>
+<ul>
+<li><code>provider: Anthropic</code>：网关遵循 Anthropic API，Kagent 使用 Anthropic 适配器调用；</li>
+<li><code>model: deepseek-flash</code>：传给网关的模型名；</li>
+<li><code>anthropic.baseUrl</code>：网关的 Anthropic 兼容入口，见下方 YAML。</li>
+</ul>
+<p>Secret 通过标准输入应用，避免把真实 Key 放进命令行参数或 YAML 文件：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">read</span> -rs CHANNEL_KEY</span><br><span class="line">kubectl apply --server-side -f - &lt;&lt;<span class="string">EOF</span></span><br><span class="line"><span class="string">apiVersion: v1</span></span><br><span class="line"><span class="string">kind: Secret</span></span><br><span class="line"><span class="string">metadata:</span></span><br><span class="line"><span class="string">  name: claude-channel-key</span></span><br><span class="line"><span class="string">  namespace: kagent</span></span><br><span class="line"><span class="string">type: Opaque</span></span><br><span class="line"><span class="string">stringData:</span></span><br><span class="line"><span class="string">  ANTHROPIC_API_KEY: &quot;$&#123;CHANNEL_KEY&#125;&quot;</span></span><br><span class="line"><span class="string">EOF</span></span><br></pre></td></tr></table></figure>
+<p>这里用 <code>stringData</code> 省去手工 base64；<code>--server-side</code> 可以避免密钥进入 <code>last-applied-configuration</code> 注解。随后创建 ModelConfig：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">apiVersion:</span> <span class="string">api.kagent.dev/v1alpha3</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">ModelConfig</span></span><br><span class="line"><span class="attr">metadata:</span></span><br><span class="line">  <span class="attr">name:</span> <span class="string">claude-channel</span></span><br><span class="line">  <span class="attr">namespace:</span> <span class="string">kagent</span></span><br><span class="line"><span class="attr">spec:</span></span><br><span class="line">  <span class="attr">provider:</span> <span class="string">Anthropic</span></span><br><span class="line">  <span class="attr">model:</span> <span class="string">deepseek-flash</span></span><br><span class="line">  <span class="attr">apiKeySecret:</span> <span class="string">claude-channel-key</span></span><br><span class="line">  <span class="attr">apiKeySecretKey:</span> <span class="string">ANTHROPIC_API_KEY</span></span><br><span class="line">  <span class="attr">anthropic:</span></span><br><span class="line">    <span class="attr">baseUrl:</span> <span class="string">https://&lt;MODEL_GATEWAY_HOST&gt;/api/anthropic</span></span><br></pre></td></tr></table></figure>
+<p>应用后检查状态：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent get modelconfig claude-channel -o yaml</span><br></pre></td></tr></table></figure>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">status:</span></span><br><span class="line">  <span class="attr">conditions:</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">type:</span> <span class="string">Accepted</span></span><br><span class="line">      <span class="attr">status:</span> <span class="string">&quot;True&quot;</span></span><br><span class="line">      <span class="attr">message:</span> <span class="string">ModelConfig</span> <span class="string">configuration</span> <span class="string">accepted</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">type:</span> <span class="string">ResolvedRefs</span></span><br><span class="line">      <span class="attr">status:</span> <span class="string">&quot;True&quot;</span></span><br><span class="line">      <span class="attr">message:</span> <span class="string">All</span> <span class="string">referenced</span> <span class="string">secrets</span> <span class="string">and</span> <span class="string">config</span> <span class="string">maps</span> <span class="string">resolved</span></span><br></pre></td></tr></table></figure>
+<h3 id="沙箱出网的边界与-origin"><a class="markdownIt-Anchor" href="#沙箱出网的边界与-origin"></a> 沙箱出网的边界与 origin</h3>
+<p>这一节先说明沙箱出网的固定路径，以及 Kagent 用什么粒度描述“可以访问谁”。理解这两点之后，才能判断主机代理应该放在链路的哪一段。先看当前网络的三个边界：</p>
+<ul>
+<li>沙箱运行在 Substrate 的 gVisor Actor 中，出站 TCP 会被 nftables 重定向到 atunnel，不能直接使用节点或 Pod 网络。</li>
+<li>atunnel 用 mTLS 把连接送到 <code>atenet-egress</code> 网关；网关先认证 Actor，再按该 Actor 的 <code>EgressPolicy</code> 决定是否放行。</li>
+<li>主机代理配置在节点侧，用于节点拉镜像和访问外网；它没有作为集群内的上游代理暴露给 Pod。</li>
+</ul>
+<p>这里出现的两个名词需要先说明：</p>
+<ul>
+<li><strong>atunnel</strong> 是 Substrate 在节点侧运行的隧道组件。Actor 的出站 TCP 被 nftables 重定向后，并不直接进入节点网络，而是交给 atunnel；atunnel 代表 Actor 与远程 <code>atenet-egress</code> 网关建立连接，再把字节在这条隧道里转发。对 Actor 内的应用来说，连接仍然指向原本的目标，不需要为此配置代理。</li>
+<li><strong>mTLS</strong> 是双向 TLS：不仅客户端要验证服务端的证书，服务端也要验证客户端的证书。这里 atunnel 使用为 Actor 签发的短期证书连接网关，网关验证该证书，并从证书身份确定是哪个 Actor；网关也会出示自己的服务端证书，由 atunnel 验证。双方认证通过后，网关才按这个 Actor 的 <code>EgressPolicy</code> 决定放行与否。</li>
+</ul>
+<p>这里的“隧道”需要说得更准确一些。它不是 VPN、WireGuard、IPsec，也不是 Kubernetes 的网络隧道，而是一条 <strong>mTLS 保护的 HTTP CONNECT 隧道</strong>：</p>
+<ul>
+<li>atunnel 先与 <code>atenet-egress</code> 网关建立一条 TLS 连接，双方用证书完成双向认证，ALPN 协商出 HTTP/1.1 或 HTTP/2；</li>
+<li>在这条 TLS 连接里，atunnel 发送一个 <code>CONNECT</code> 请求，目标写成 Actor 原本要连接的 IP 和端口，也就是从 nftables 重定向时保留的原始目标；</li>
+<li>网关确认 <code>CONNECT</code> 来自已认证的 atunnel（而不是 Actor 自己），校验目标，然后在这条隧道里双向转发字节。</li>
+</ul>
+<p>HTTP CONNECT 的核心作用就是：利用 HTTP 协议建立一条 TCP 隧道（Tunnel）。隧道建立成功后，HTTP CONNECT 本身就不再负责解释和处理隧道中的数据，双方可以通过这条隧道传输任意 TCP 字节流。可以把它理解成：HTTP CONNECT 负责「打通管道」，至于管道里面传输什么，由通信双方决定。理论上，只要目标服务器对应端口提供相应服务，就可以传输任何 TCP 协议的数据。</p>
+<p>从协议本身看，<code>CONNECT</code> 的语义确实是 <code>把这条连接变成一条双向字节流</code>，隧道建立后传什么内容并不由 <code>CONNECT</code> 规定。但在 Substrate 里，网关不是一个建立完隧道就无脑转发的普通代理，而是策略执行点（PEP）：</p>
+<ul>
+<li>隧道按 Actor 的每条 TCP 连接建立，<code>CONNECT</code> 的目标在建立时就固定为原始目标的 IP 和端口，不能中途改连其他地址，因此它不能当通用的正向代理使用。</li>
+<li>隧道内层是 HTTP/HTTPS 时，网关会继续解析请求（HTTPS 会先终止 Actor 的 TLS），逐个请求套用策略；未授权的请求直接 403，不会建立上游连接。</li>
+<li><strong>隧道内层是其他 TCP 时，只有命中 <code>tls_passthrough</code>（按 SNI 授权）的连接才是真正的透传</strong>，此时里面的 WebSocket、CONNECT 等才原样通过；没有命中的 WebSocket 和 Actor 自己发起的 <code>CONNECT</code> 会被 403，无法识别的 TCP 则被 400 或直接关闭。</li>
+<li>端口 53 的 DNS 不经过这条隧道，由 atunnel 的 DNS relay 单独按主机名规则处理。</li>
+</ul>
+<p>所以更准确的说法是：<code>CONNECT</code> 提供的是“双向字节流”这个传输形态，但隧道里能不能传、传什么，仍由网关在内层继续检查；只有在 <code>tls_passthrough</code> 规则下，才是建立后即可透传任意内容的隧道。</p>
+<p>所以要区分隧道的内外两层：</p>
+<ul>
+<li>外层是 atunnel 与网关之间的 <code>CONNECT</code> 隧道，承载的是 Actor 的原始 TCP 字节流</li>
+<li>内层才是 Actor 应用与目标服务之间的真实协议
+<ul>
+<li>如果目标是 HTTPS，内层就是 Actor 自己发起的一次 TLS 握手；匹配到 <code>https</code> 规则时，网关会终止这次握手、解密出 HTTP 请求，再按请求的 <code>Host</code>、端口和协议去匹配 <code>EgressPolicy</code>，之后才与真实目标建立上游连接</li>
+<li>若规则要求 TLS 透传（<code>tls_passthrough</code>），网关则只看 SNI，不再解密，直接把字节转发给目标</li>
+</ul>
+</li>
+</ul>
+<p>用一句话概括：Actor 以为自己在直连目标，实际字节先被送进 atunnel 与网关之间的这条隧道，再由网关转发出去。隧道只是把流量“搬”到网关，既没有把 Actor 和网关放进同一个网络，也不代替 Actor 与目标之间自己的加密。</p>
+<p>于是这条链路可以概括为：Actor 发起普通 TCP 连接 → nftables 重定向到 atunnel → atunnel 用 Actor 证书与网关完成 mTLS → 网关在这条 <code>CONNECT</code> 隧道里认证 Actor 并查询策略。</p>
+<p>Kagent 的 <code>EgressPolicy</code> 用 origin 描述“沙箱可以访问哪个目标”。一个 origin 由三部分组成：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">scheme://host:port</span><br></pre></td></tr></table></figure>
+<p>它只包含协议、主机和端口，不包含路径。比如 ModelConfig 的 <code>baseUrl</code> 是 <code>https://&lt;MODEL_GATEWAY_HOST&gt;/api/anthropic</code>，Kagent 取到的 origin 是 <code>https://&lt;MODEL_GATEWAY_HOST&gt;:443</code>；控制面和 MCP 也一样，从各自 URL 里取 scheme、host、port，丢掉 path。</p>
+<p>运行时，Egress 网关从一次连接中取得这三项，再和策略比对：</p>
+<ul>
+<li>协议：这次连接是 HTTP 还是 HTTPS；</li>
+<li>主机：HTTP/1.1 的 <code>Host</code> 头，或 HTTP/2 的 <code>:authority</code>；</li>
+<li>端口：沙箱实际连接的目标端口。</li>
+</ul>
+<p>例如请求行是 <code>GET /api/anthropic/v1/messages</code>，<code>Host</code> 是 <code>&lt;MODEL_GATEWAY_HOST&gt;</code>，连接使用 TLS 和 443 端口；网关得到的 origin 就是 <code>https://&lt;MODEL_GATEWAY_HOST&gt;:443</code>，请求里的 path 不参与计算。</p>
+<p><strong>origin 不是请求里单独携带的字段。HTTP 里虽然有一个 <code>Origin</code> 请求头，但那是 CORS 用的，和 EgressPolicy 无关</strong>。</p>
+<p>因此 EgressPolicy 的粒度是“协议 + 主机 + 端口”，不是单个 URL：</p>
+<ul>
+<li>同一 origin 下的不同路径共用一条授权，<code>https://host/api/a</code> 和 <code>https://host/v1/b</code> 都归 <code>https://host:443</code> 管；</li>
+<li>端口不同就是不同 origin，<code>https://host:8443</code> 需要单独授权；</li>
+<li>协议不同也是不同 origin，<code>http://host</code> 和 <code>https://host</code> 不能互相替代。</li>
+</ul>
+<p>Substrate 底层虽然支持 <code>*</code> 和全端口，但 Kagent 1.0.1 的 <code>EgressPolicy</code> CRD 不接受 <code>https://*</code>，translator 也只按 origin 生成精确的 host/port 规则；所以默认沙箱不是全放行，只能访问这些被推断出来的 origin。</p>
+<h3 id="把代理直接放进-allowlist-能通吗"><a class="markdownIt-Anchor" href="#把代理直接放进-allowlist-能通吗"></a> 把代理直接放进 allowlist 能通吗</h3>
+<p>当前环境本来就不打算限制沙箱的网络访问，最直接的想法是：把主机代理这个 origin 写进 <code>EgressPolicy</code>，再给沙箱里的应用设置 <code>HTTP_PROXY</code> / <code>HTTPS_PROXY</code>，让所有流量都走主机代理。下面按这个思路实测一次。</p>
+<p>沙箱里的应用本来要访问 <code>https://&lt;MODEL_GATEWAY_HOST&gt;</code>；设置 <code>HTTPS_PROXY=http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</code> 后，这个变量只影响应用自己的连接方式：</p>
+<ol>
+<li>解析 <code>&lt;PROXY_HOST&gt;</code>；</li>
+<li>向 <code>&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</code> 建立 TCP 连接；</li>
+<li>在这条连接上发送 <code>CONNECT &lt;MODEL_GATEWAY_HOST&gt;:443</code>，要求代理把流量转发到模型网关。</li>
+</ol>
+<p>这个变量是应用侧配置，不是 Kagent 或 Substrate 的出口配置。注意第 3 步只是<strong>建立代理隧道的入口请求</strong>，不是应用流量的全部：代理返回 <code>200 Connection Established</code> 后，应用才在这条连接里与模型网关完成 TLS 握手，之后继续发送正常的 HTTPS 请求。也就是说，<code>CONNECT</code> 只在开头出现一次，后面的流量仍然是普通 HTTPS。</p>
+<p>问题恰恰出在这个入口请求上：在 Substrate 里，atunnel 把字节送进外层隧道后，egress 网关看到的第一个内层请求就是 Actor 自己发起的 <code>CONNECT</code>。网关不支持这种二次 <code>CONNECT</code>，会直接返回 403，代理隧道根本建立不起来，后面的普通 HTTPS 请求也就发不出去。</p>
+<p>原因还是要回到 6.2 的结论：egress 网关不是普通正向代理，而是策略执行点。它只接受 atunnel 发起的那一条外层 <code>CONNECT</code>，因为这条 <code>CONNECT</code> 带着 Actor 证书和 nftables 保留的原始目标，网关能据此确认“是哪个 Actor 要连哪个目标”。进入隧道后，它期望看到的是应用真正的协议——普通 HTTP 请求，或者 TLS 握手。<strong>而 Actor 自己再发一个 <code>CONNECT</code>（内层的代理流量），含义是“请替我连另一个目标”，这个新目标不在外层隧道里，网关也无从信任；一旦放行，Actor 就可以借代理绕开按 origin 的授权。所以网关按不可信请求直接拒绝，策略里写了代理 origin 也不会改变结果</strong>。</p>
+<p>创建一条只授权代理 origin 的策略：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">apiVersion:</span> <span class="string">api.kagent.dev/v1alpha3</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">EgressPolicy</span></span><br><span class="line"><span class="attr">metadata:</span></span><br><span class="line">  <span class="attr">name:</span> <span class="string">proxy-direct</span></span><br><span class="line">  <span class="attr">namespace:</span> <span class="string">kagent</span></span><br><span class="line"><span class="attr">spec:</span></span><br><span class="line">  <span class="attr">destinations:</span></span><br><span class="line">    <span class="bullet">-</span> <span class="attr">origin:</span> <span class="string">http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kubectl apply -f proxy-direct.yaml</span><br><span class="line">kubectl -n kagent get egresspolicy proxy-direct</span><br></pre></td></tr></table></figure>
+<p>让 Agent 引用它，并给 Harness 注入代理变量：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent patch agent claude-order-demo --<span class="built_in">type</span>=merge \</span><br><span class="line">  -p <span class="string">&#x27;&#123;&quot;spec&quot;:&#123;&quot;egressPolicyRefs&quot;:[&#123;&quot;name&quot;:&quot;proxy-direct&quot;&#125;]&#125;&#125;&#x27;</span></span><br><span class="line"></span><br><span class="line">kubectl -n kagent patch harness claude-default --<span class="built_in">type</span>=merge -p <span class="string">&#x27;&#123;</span></span><br><span class="line"><span class="string">  &quot;spec&quot;:&#123;&quot;env&quot;:[</span></span><br><span class="line"><span class="string">    &#123;&quot;name&quot;:&quot;HTTP_PROXY&quot;,&quot;value&quot;:&quot;http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;&quot;&#125;,</span></span><br><span class="line"><span class="string">    &#123;&quot;name&quot;:&quot;HTTPS_PROXY&quot;,&quot;value&quot;:&quot;http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;&quot;&#125;,</span></span><br><span class="line"><span class="string">    &#123;&quot;name&quot;:&quot;NO_PROXY&quot;,&quot;value&quot;:&quot;localhost,127.0.0.1,.svc,.cluster.local,10.42.0.0/16,10.43.0.0/16&quot;&#125;</span></span><br><span class="line"><span class="string">  ]&#125;</span></span><br><span class="line"><span class="string">&#125;&#x27;</span></span><br></pre></td></tr></table></figure>
+<p>等待 Agent 重新编译：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent get agent claude-order-demo \</span><br><span class="line">  -o jsonpath=<span class="string">&#x27;&#123;range .status.conditions[*]&#125;&#123;.type&#125;=&#123;.status&#125;&#123;&quot;\n&quot;&#125;&#123;end&#125;&#x27;</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Accepted=True</span><br><span class="line">EgressPoliciesApplied=True</span><br><span class="line">ResolvedRefs=True</span><br><span class="line">Compatible=True</span><br><span class="line">Ready=True</span><br></pre></td></tr></table></figure>
+<p><code>EgressPoliciesApplied=True</code> 说明代理这条规则已经被接受并下发；它只表示规则编译成功，不代表流量一定能通过。为了区分“域名解析不了”和“策略没放行”，先从普通 Pod 看代理的可达性：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent <span class="built_in">exec</span> deploy/kagent-postgresql -c postgresql -- \</span><br><span class="line">  getent hosts &lt;PROXY_HOST&gt;</span><br><span class="line">kubectl -n kagent <span class="built_in">exec</span> deploy/kagent-postgresql -c postgresql -- \</span><br><span class="line">  sh -c <span class="string">&#x27;timeout 3 bash -c &quot;&lt;/dev/tcp/&lt;PROXY_HOST&gt;/&lt;PROXY_PORT&gt;&quot; &amp;&amp; echo connected&#x27;</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">&lt;PROXY_IP&gt; &lt;PROXY_HOST&gt;</span><br><span class="line">connected</span><br></pre></td></tr></table></figure>
+<p><strong>代理域名能解析，TCP 也能连上，所以问题不在“沙箱网络里没有代理”</strong>。随后创建 Session 并发送一轮请求（命令见“两轮会话实测”），结果没有模型回答。查看 Egress 网关日志：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n ate-system logs deploy/atenet-egress --<span class="built_in">tail</span>=50 | grep CONNECT</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">http.method=CONNECT http.host=&lt;MODEL_GATEWAY_HOST&gt; http.status=403</span><br><span class="line">error=&quot;CONNECT egress is not supported&quot; reason=Authorization</span><br><span class="line">substrate.connect.authority=&quot;&lt;PROXY_IP&gt;:&lt;PROXY_PORT&gt;&quot;</span><br></pre></td></tr></table></figure>
+<p>代理 origin 已经被授权，TCP 也通了，但 Egress 网关拒绝了这个 <code>CONNECT</code>。这组日志要分两层读：<code>substrate.connect.authority</code> 是 atunnel 实际拨号的目标，也就是代理地址，说明应用确实连到了代理；<code>http.method=CONNECT</code> 和 <code>http.host</code> 是网关从隧道内层读到的内容，也就是应用原本要发给代理、要求转发到模型网关的请求。也就是说，DNS 和到代理的 TCP 连接都成功了，失败发生在网关解析内层协议这一步——请求在抵达真正的代理进程之前就被拒绝，所以问题不是 DNS，也不是 allowlist 没写。应用不会因为 403 就停止，它会按自己的重试策略反复发起 <code>CONNECT</code>，所以日志里会连续出现多条同样的拒绝。</p>
+<p>原因在 Substrate 的实现里：网关只建立 atunnel 发起的那条 <code>CONNECT</code>，靠它携带的 Actor 证书确定身份；Actor 在隧道内部再发 <code>CONNECT</code>，网关直接返回 403，不进入策略匹配。代码见 <code>cmd/atenet/internal/router/egress/request.go</code>：</p>
+<figure class="highlight go"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// We don&#x27;t support Actor making a CONNECT (inside the tunnel).</span></span><br><span class="line"><span class="keyword">if</span> strings.EqualFold(md.Method, http.MethodConnect) &#123;</span><br><span class="line">    ...</span><br><span class="line">    <span class="keyword">return</span> extproc.Result&#123;&#125;, extproc.NewReqError(envoy_type.StatusCode_Forbidden, connectDeniedBody)</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>所以这个限制与白名单无关：即使放行代理 origin、甚至允许所有地址，<code>CONNECT</code> 仍然会被拒绝。Kagent 1.0.1 的 <code>EgressPolicy</code> 也没有 allow-all，只接受具体 origin。因此“不限制网络”不能靠给沙箱设代理实现，可行做法是把真正需要的目标做成沙箱可直连的 origin；代理只保留在节点侧和中继的上游。</p>
+<p>实测结束后要撤回这两处改动，否则后续会话仍会设置代理并重复失败：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent patch harness claude-default --<span class="built_in">type</span>=json \</span><br><span class="line">  -p <span class="string">&#x27;[&#123;&quot;op&quot;:&quot;remove&quot;,&quot;path&quot;:&quot;/spec/env&quot;&#125;]&#x27;</span></span><br><span class="line">kubectl -n kagent patch agent claude-order-demo --<span class="built_in">type</span>=json \</span><br><span class="line">  -p <span class="string">&#x27;[&#123;&quot;op&quot;:&quot;remove&quot;,&quot;path&quot;:&quot;/spec/egressPolicyRefs&quot;&#125;]&#x27;</span></span><br></pre></td></tr></table></figure>
+<h3 id="为什么不让-egress-网关自己走代理"><a class="markdownIt-Anchor" href="#为什么不让-egress-网关自己走代理"></a> 为什么不让 Egress 网关自己走代理</h3>
+<p>一种自然的想法是：沙箱里不设代理，在 <code>EgressPolicy</code> 里直接放行模型网关，让 Egress 网关自己经主机代理访问真实网关：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Actor → atunnel → Egress 网关（放行模型 origin）→ 主机代理 → 真实模型网关</span><br></pre></td></tr></table></figure>
+<p>这条链路在概念上成立，但当前版本缺少把它配置出来的手段：</p>
+<ul>
+<li>Egress 网关的上游是 <code>dynamic: &#123;&#125;</code> 动态转发，它按授权 hostname 解析后直接拨号；chart 没有“上游代理”配置项，网关也不会读取 <code>HTTP_PROXY</code> / <code>HTTPS_PROXY</code>。</li>
+<li>如果把模型域名直接解析到主机代理，网关会按 <code>https</code> 规则向该地址发起上游 TLS，而主机代理只接受 HTTP <code>CONNECT</code>，协议对不上。</li>
+</ul>
+<p>因此需要一个组件，把“网关发起的普通 TLS 连接”接到“经主机代理的 <code>CONNECT</code> 连接”上。把它放在网关之外就是中继；看到的效果等同于给 Egress 网关补了一个上游代理，只是这一跳由集群内的独立进程完成。</p>
+<h3 id="通过中继接入模型网关"><a class="markdownIt-Anchor" href="#通过中继接入模型网关"></a> 通过中继接入模型网关</h3>
+<p>沙箱里不能设置代理，但可以让模型域名在集群内有一个可直连的入口：用一个中继接收沙箱方向过来的连接，再经主机代理连到真实模型网关。这样沙箱访问的仍是原来的域名，实际流量却能经代理出去。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">沙箱（Actor：Claude Code Harness）</span><br><span class="line">  │ ① 访问 https://&lt;MODEL_GATEWAY_HOST&gt;:443（SNI、Host 不变）</span><br><span class="line">  ▼</span><br><span class="line">节点/集群：nftables 重定向 → atunnel</span><br><span class="line">  │ ② mTLS + CONNECT（目标为原始 IP:port）</span><br><span class="line">  ▼</span><br><span class="line">atenet-egress（Egress 网关）</span><br><span class="line">  │ ③ 按 EgressPolicy 放行 https://&lt;MODEL_GATEWAY_HOST&gt;:443</span><br><span class="line">  │ ④ 终止沙箱 TLS，按请求授权，再向模型域名发起上游 TLS</span><br><span class="line">  │    CoreDNS 把 &lt;MODEL_GATEWAY_HOST&gt; 解析为 10.2.100.44</span><br><span class="line">  ▼</span><br><span class="line">中继 10.2.100.44:443</span><br><span class="line">  │ ⑤ CONNECT &lt;真实模型网关&gt;:443，经主机代理</span><br><span class="line">  ▼</span><br><span class="line">主机 HTTP 代理</span><br><span class="line">  │ ⑥ 转发</span><br><span class="line">  ▼</span><br><span class="line">真实模型网关 :443</span><br></pre></td></tr></table></figure>
+<p>Kagent 的 <code>https</code> 规则会在 Egress 网关处终止沙箱这一段 TLS，并按请求授权；网关再向模型域名发起上游 TLS。这段上游 TLS 一直延伸到真实模型网关，中继只转发密文，看不到 API Key。Kagent 侧不需要新增 <code>EgressPolicy</code>，仍然只授权模型这一个 origin。</p>
+<p>中继是一个只在节点上运行的 TCP 转发服务：它监听 443，对每条进来的连接向主机代理发送 <code>CONNECT &lt;真实模型网关&gt;:443</code>，再把两端的字节原样转发；用 systemd 托管、随节点启动即可。</p>
+<p>这个转发不需要专门开发，用现成工具就能完成，例如 <code>socat</code> 的 <code>PROXY</code> 地址类型：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">socat TCP-LISTEN:443,fork,reuseaddr \</span><br><span class="line">  PROXY:&lt;PROXY_HOST&gt;:&lt;真实模型网关&gt;:443,proxyport=&lt;PROXY_PORT&gt;</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>TCP-LISTEN:443,fork,reuseaddr</code>：在中继节点监听 443；<code>fork</code> 为每条连接创建子进程，<code>reuseaddr</code> 允许进程重启后立即重新绑定端口。</li>
+<li><code>PROXY:&lt;PROXY_HOST&gt;:&lt;真实模型网关&gt;:443,proxyport=&lt;PROXY_PORT&gt;</code>：socat 先连接 <code>&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</code>，向代理发送 <code>CONNECT &lt;真实模型网关&gt;:443</code>，隧道建立后原样转发两端字节。</li>
+</ul>
+<p>或 <code>gost</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gost -L tcp://:443/&lt;真实模型网关&gt;:443 -F http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>gost -L tcp://:443/&lt;真实模型网关&gt;:443</code>：让访问本机 TCP 443 端口的流量，转发到真实模型网关的 443 端口。</li>
+<li><code>-F http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</code>：转发时先经过这个 HTTP 代理，由代理通过 <code>CONNECT</code> 连到目标。</li>
+</ul>
+<p>如果以后还要接入其他 HTTPS origin，可以让 gost 按 SNI 自动选择目标，不必为每个域名单独配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">gost -L sni://:443 -F http://&lt;PROXY_HOST&gt;:&lt;PROXY_PORT&gt;</span><br></pre></td></tr></table></figure>
+<p>它从每条 TLS 连接的 ClientHello 中取 SNI 作为目标主机名，目标端口等于监听端口，再经 <code>-F</code> 的代理建立 <code>CONNECT</code>。注意这仍然不是 allow-all：Kagent 侧只能放行策略中列出的 origin，每个域名也要能解析到中继；而且中继会变成通用隧道，建议用 NetworkPolicy 只允许 Egress 网关访问它。</p>
+<p>两者都只做 TCP 转发，不终止 TLS；<code>&lt;真实模型网关&gt;</code> 需要能被中继所在节点解析。若代理需要认证，<code>gost</code> 可以在 <code>-F</code> 的 URL 中写成 <code>user:pass@&lt;PROXY_HOST&gt;</code>。</p>
+<p>也可以用几十行代码写一个最小服务。需要连接复用、健康检查或多目标路由时，再考虑更完整的代理组件；普通的反向代理（如 nginx）默认不支持向上一跳发 <code>CONNECT</code>，不能直接替代中继。</p>
+<p>然后通过 k3s 支持的 <code>coredns-custom</code> ConfigMap 增加解析记录。不要直接修改 k3s 托管的主 Corefile，它会被覆盖：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">apiVersion:</span> <span class="string">v1</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">ConfigMap</span></span><br><span class="line"><span class="attr">metadata:</span></span><br><span class="line">  <span class="attr">name:</span> <span class="string">coredns-custom</span></span><br><span class="line">  <span class="attr">namespace:</span> <span class="string">kube-system</span></span><br><span class="line"><span class="attr">data:</span></span><br><span class="line">  <span class="attr">model-gateway.server:</span> <span class="string">|</span></span><br><span class="line"><span class="string">    &lt;MODEL_GATEWAY_HOST&gt;:53 &#123;</span></span><br><span class="line"><span class="string">        errors</span></span><br><span class="line"><span class="string">        hosts &#123;</span></span><br><span class="line"><span class="string">            10.2.100.44 &lt;MODEL_GATEWAY_HOST&gt;</span></span><br><span class="line"><span class="string">        &#125;</span></span><br><span class="line"><span class="string">    &#125;</span></span><br></pre></td></tr></table></figure>
+<p>重启 CoreDNS 并等待就绪：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kube-system rollout restart deployment/coredns</span><br><span class="line">kubectl -n kube-system rollout status deployment/coredns</span><br></pre></td></tr></table></figure>
+<p>然后从 Pod 内验证解析：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent <span class="built_in">exec</span> deploy/kagent-postgresql -c postgresql -- \</span><br><span class="line">  nslookup &lt;MODEL_GATEWAY_HOST&gt;</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Server:  10.43.0.10</span><br><span class="line">Address: 10.43.0.10:53</span><br><span class="line"></span><br><span class="line">Name:    &lt;MODEL_GATEWAY_HOST&gt;</span><br><span class="line">Address: 10.2.100.44</span><br></pre></td></tr></table></figure>
+<p>再从另一个节点验证中继的 TLS 链路：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">env</span> -u HTTP_PROXY -u HTTPS_PROXY \</span><br><span class="line">  openssl s_client -connect 10.2.100.44:443 \</span><br><span class="line">  -servername &lt;MODEL_GATEWAY_HOST&gt; -brief &lt;/dev/null</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">CONNECTION ESTABLISHED</span><br><span class="line">Protocol version: TLSv1.3</span><br><span class="line">Peer certificate: CN = &lt;CERTIFICATE_CN&gt;</span><br><span class="line">Verification: OK</span><br></pre></td></tr></table></figure>
+<p>中继只负责转发，不做访问控制：沙箱仍然只能访问 Kagent 授权的模型 origin。若以后集群能直连模型网关，去掉中继和 CoreDNS 记录、只保留 ModelConfig 即可；若代理需要认证，中继要换成支持认证的实现。</p>
+<p>沙箱访问模型以外的公网地址，当前版本仍不能靠“给应用设代理”实现（见“把代理直接放进 allowlist 能通吗”），需要为每个目标准备类似的可直连入口，或等 Substrate 的 allow-all 能力通过 Kagent 暴露。</p>
+<p>这篇文章涉及很多 HTTP Connect 代理相关的知识，可以阅读这篇文章 <a target="_blank" rel="noopener" href="https://fuchencong.com/2026/11/28/go-proxy-basic/">HTTP、HTTPS 与 SOCKS 代理基础</a> 以获取更多基础知识。</p>
+<h2 id="创建-agent-并验证会话"><a class="markdownIt-Anchor" href="#创建-agent-并验证会话"></a> 创建 Agent 并验证会话</h2>
+<h3 id="创建-agent"><a class="markdownIt-Anchor" href="#创建-agent"></a> 创建 Agent</h3>
+<p>模型链路准备好之后，就可以创建 Agent 了。下面这个 Agent 引用前面创建的 <code>claude-channel</code> ModelConfig 和 <code>claude-default</code> Harness，并用系统提示词限定它只做订单计算。</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">apiVersion:</span> <span class="string">api.kagent.dev/v1alpha3</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">Agent</span></span><br><span class="line"><span class="attr">metadata:</span></span><br><span class="line">  <span class="attr">name:</span> <span class="string">claude-order-demo</span></span><br><span class="line">  <span class="attr">namespace:</span> <span class="string">kagent</span></span><br><span class="line"><span class="attr">spec:</span></span><br><span class="line">  <span class="attr">harnessRef:</span></span><br><span class="line">    <span class="attr">name:</span> <span class="string">claude-default</span></span><br><span class="line">  <span class="attr">template:</span></span><br><span class="line">    <span class="attr">inline:</span></span><br><span class="line">      <span class="attr">modelConfig:</span></span><br><span class="line">        <span class="attr">name:</span> <span class="string">claude-channel</span></span><br><span class="line">      <span class="attr">description:</span> <span class="string">两轮订单计算与会话上下文验证</span></span><br><span class="line">      <span class="attr">systemPrompt:</span> <span class="string">|</span></span><br><span class="line"><span class="string">        根据用户提供的订单数据计算金额。</span></span><br><span class="line"><span class="string">        同一会话中的后续修改应保留未被修改的订单条件。</span></span><br><span class="line"><span class="string">        遵守用户要求的输出格式。此示例只需要计算，不需要访问外部工具或文件。</span></span><br></pre></td></tr></table></figure>
+<p>应用并等待就绪：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">kubectl apply -f agent.yaml</span><br><span class="line">kubectl <span class="built_in">wait</span> --<span class="keyword">for</span>=condition=Ready \</span><br><span class="line">  agent/claude-order-demo -n kagent --<span class="built_in">timeout</span>=180s</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">agent.api.kagent.dev/claude-order-demo created</span><br><span class="line">agent.api.kagent.dev/claude-order-demo condition met</span><br></pre></td></tr></table></figure>
+<p>状态条件：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent get agent claude-order-demo \</span><br><span class="line">  -o jsonpath=<span class="string">&#x27;&#123;range .status.conditions[*]&#125;&#123;.type&#125;=&#123;.status&#125;&#123;&quot;\t&quot;&#125;&#123;.message&#125;&#123;&quot;\n&quot;&#125;&#123;end&#125;&#x27;</span></span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Accepted=True             Agent explicitly selects its template and harness</span><br><span class="line">EgressPoliciesApplied=True All requested egress grants are admitted</span><br><span class="line">ResolvedRefs=True         All runtime references resolved</span><br><span class="line">Compatible=True           Resolved configuration is compatible with the Harness</span><br><span class="line">Ready=True                ActorTemplate golden snapshot is ready</span><br></pre></td></tr></table></figure>
+<p><code>claude-default</code> Harness 由 Kagent chart 创建，引用 <code>kagent-default</code> WorkerPool 和 <code>s3://ate-snapshots/kagent/</code> 快照存储。</p>
+<h3 id="两轮会话实测"><a class="markdownIt-Anchor" href="#两轮会话实测"></a> 两轮会话实测</h3>
+<p>通过端口转发把 <code>kagent-controller</code> 的 Service 暴露到本机：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">kubectl -n kagent port-forward svc/kagent-controller 8083:8083</span><br></pre></td></tr></table></figure>
+<p><code>kagent</code> CLI 在控制节点上执行（本文所有 <code>./kagent</code> 命令都在 <code>10.2.96.159</code> 的 <code>/root/kagent-deploy</code> 下运行），而 controller 的 Service 默认是 ClusterIP，无法直接访问。<code>port-forward</code> 借助 API Server 在本地 <code>8083</code> 和 Service 的 <code>8083</code> 之间建一条隧道，CLI 配置里的 <code>apiUrl: http://localhost:8083</code> 就是走这条隧道。它适合临时验证，会话期间这个终端要保持运行；生产环境应改用 Ingress 或其他稳定入口。</p>
+<p>另开一个终端，创建 Session：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">./kagent --config cli-config.yaml --namespace kagent \</span><br><span class="line">  --<span class="built_in">timeout</span> 120s --output-format json \</span><br><span class="line">  agent session create --agent claude-order-demo</span><br></pre></td></tr></table></figure>
+<p>返回结果（节选）：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;session&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&lt;SESSION_ID&gt;&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;contextId&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&lt;SESSION_ID&gt;&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;state&quot;</span><span class="punctuation">:</span> <span class="string">&quot;RUNTIME_STATE_READY&quot;</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+<p>第一轮请求：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">./kagent --config cli-config.yaml --namespace kagent \</span><br><span class="line">  --<span class="built_in">timeout</span> 120s --output-format json \</span><br><span class="line">  agent invoke --session &lt;SESSION_ID&gt; \</span><br><span class="line">  --task <span class="string">&#x27;订单中有两种商品：笔记本每本12元，购买3本；签字笔每支7元，购买2支。计算总金额，只回复金额数字，不加单位或说明。&#x27;</span></span><br></pre></td></tr></table></figure>
+<p>返回结果（节选）：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;task&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&lt;TASK_ID_1&gt;&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;contextId&quot;</span><span class="punctuation">:</span> <span class="string">&quot;&lt;SESSION_ID&gt;&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;status&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">      <span class="attr">&quot;state&quot;</span><span class="punctuation">:</span> <span class="string">&quot;TASK_STATE_COMPLETED&quot;</span></span><br><span class="line">    <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;artifacts&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">      <span class="punctuation">&#123;</span></span><br><span class="line">        <span class="attr">&quot;parts&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">          <span class="punctuation">&#123;</span></span><br><span class="line">            <span class="attr">&quot;text&quot;</span><span class="punctuation">:</span> <span class="string">&quot;50&quot;</span></span><br><span class="line">          <span class="punctuation">&#125;</span></span><br><span class="line">        <span class="punctuation">]</span></span><br><span class="line">      <span class="punctuation">&#125;</span></span><br><span class="line">    <span class="punctuation">]</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+<p>第二轮只修改笔记本数量：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">./kagent --config cli-config.yaml --namespace kagent \</span><br><span class="line">  --<span class="built_in">timeout</span> 120s --output-format json \</span><br><span class="line">  agent invoke --session &lt;SESSION_ID&gt; \</span><br><span class="line">  --task <span class="string">&#x27;把上一轮订单中笔记本的数量改为5本，其他条件不变。重新计算总金额，只回复金额数字，不加单位或说明。&#x27;</span></span><br></pre></td></tr></table></figure>
+<p>返回的 <code>artifacts[].parts[].text</code> 为 <code>74</code>，<code>status.state</code> 同样为 <code>TASK_STATE_COMPLETED</code>。逐轮结果：</p>
+<table>
+<thead>
+<tr>
+<th>轮次</th>
+<th>Task ID</th>
+<th>contextId</th>
+<th>回答</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一轮</td>
+<td><code>&lt;TASK_ID_1&gt;</code></td>
+<td><code>&lt;SESSION_ID&gt;</code></td>
+<td><code>50</code></td>
+<td><code>TASK_STATE_COMPLETED</code></td>
+</tr>
+<tr>
+<td>第二轮</td>
+<td><code>&lt;TASK_ID_2&gt;</code></td>
+<td><code>&lt;SESSION_ID&gt;</code></td>
+<td><code>74</code></td>
+<td><code>TASK_STATE_COMPLETED</code></td>
+</tr>
+</tbody>
+</table>
+<p>两个 Task 的 <code>contextId</code> 都等于创建时返回的 Session ID，且 Task ID 不同，说明第二次请求确实复用了同一段会话和上下文。第二轮结果为 <code>12 × 5 + 7 × 2 = 74</code>。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>这次用三台服务器搭起 k3s，直接安装 Kagent 官方 <code>1.0.1</code> 和 Substrate <code>1.1.0-alpha1</code>，官方镜像经主机代理拉取。模型接入的关键边界在沙箱出网：Kagent 的 <code>EgressPolicy</code> 只按 origin 白名单放行，沙箱里的应用也不能用 <code>HTTPS_PROXY</code>——Actor 发出的 <code>CONNECT</code> 会被 Egress 网关拒绝。最终用一个不接触凭据的 TLS 中继，把模型网关暴露成沙箱可直连的 origin，中继再经主机代理转发到真实网关。</p>
+<p>订单示例在两轮会话中分别得到 <code>50</code> 和 <code>74</code>，Session 相同、Task 不同。整个过程真正容易出问题的不是 Agent 配置，而是集群、代理、镜像和磁盘这些基础设施边界。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/AI/" rel="tag"># AI</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item"></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/04/ai-kagent-02/" rel="next" title="Kagent 学习 02：核心组件与架构设计">
+      Kagent 学习 02：核心组件与架构设计 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%AF%E5%A2%83%E4%B8%8E%E6%96%B9%E6%A1%88"><span class="nav-number">1.</span> <span class="nav-text"> 环境与方案</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E9%80%89-k3s"><span class="nav-number">1.1.</span> <span class="nav-text"> 为什么选 k3s</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BD%91%E7%BB%9C%E7%8E%B0%E7%8A%B6"><span class="nav-number">1.2.</span> <span class="nav-text"> 网络现状</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E7%BD%AE%E5%87%86%E5%A4%87"><span class="nav-number">2.</span> <span class="nav-text"> 前置准备</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%85%E6%A0%B8%E4%B8%8E%E6%A8%A1%E5%9D%97"><span class="nav-number">2.1.</span> <span class="nav-text"> 内核与模块</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%90%86%E9%85%8D%E7%BD%AE"><span class="nav-number">2.2.</span> <span class="nav-text"> 代理配置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%A3%81%E7%9B%98%E4%B8%8E%E8%8A%82%E7%82%B9%E5%8E%8B%E5%8A%9B"><span class="nav-number">2.3.</span> <span class="nav-text"> 磁盘与节点压力</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%89%E8%A3%85-k3s"><span class="nav-number">3.</span> <span class="nav-text"> 安装 k3s</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AE%89%E8%A3%85%E6%8E%A7%E5%88%B6%E8%8A%82%E7%82%B9"><span class="nav-number">3.1.</span> <span class="nav-text"> 安装控制节点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8A%A0%E5%85%A5%E5%B7%A5%E4%BD%9C%E8%8A%82%E7%82%B9"><span class="nav-number">3.2.</span> <span class="nav-text"> 加入工作节点</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%95%9C%E5%83%8F%E6%9D%A5%E6%BA%90%E4%B8%8E%E7%A7%81%E6%9C%89%E4%BB%93%E5%BA%93"><span class="nav-number">4.</span> <span class="nav-text"> 镜像来源与私有仓库</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AE%98%E6%96%B9%E9%95%9C%E5%83%8F"><span class="nav-number">4.1.</span> <span class="nav-text"> 官方镜像</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AF%E8%83%BD%E8%BF%98%E9%9C%80%E8%A6%81%E7%A7%81%E6%9C%89%E4%BB%93%E5%BA%93"><span class="nav-number">4.2.</span> <span class="nav-text"> 为什么可能还需要私有仓库</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#containerd-%E5%A6%82%E4%BD%95%E8%AE%BF%E9%97%AE%E4%BB%93%E5%BA%93"><span class="nav-number">4.3.</span> <span class="nav-text"> containerd 如何访问仓库</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8F%AF%E9%80%89%E6%9C%AC%E5%9C%B0%E6%9E%84%E5%BB%BA%E9%95%9C%E5%83%8F"><span class="nav-number">4.4.</span> <span class="nav-text"> 可选：本地构建镜像</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%89%E8%A3%85-kagent"><span class="nav-number">5.</span> <span class="nav-text"> 安装 Kagent</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%A1%AE%E8%AE%A4%E5%AE%98%E6%96%B9-chart-%E7%89%88%E6%9C%AC"><span class="nav-number">5.1.</span> <span class="nav-text"> 确认官方 Chart 版本</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AE%89%E8%A3%85%E5%B9%B6%E9%85%8D%E7%BD%AE-kagent-cli"><span class="nav-number">5.2.</span> <span class="nav-text"> 安装并配置 kagent CLI</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#values-%E6%96%87%E4%BB%B6"><span class="nav-number">5.3.</span> <span class="nav-text"> Values 文件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%85%88-dry-run"><span class="nav-number">5.4.</span> <span class="nav-text"> 先 dry-run</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AD%A3%E5%BC%8F%E5%AE%89%E8%A3%85"><span class="nav-number">5.5.</span> <span class="nav-text"> 正式安装</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%A5%E5%85%A5%E6%A8%A1%E5%9E%8B%E6%B8%A0%E9%81%93"><span class="nav-number">6.</span> <span class="nav-text"> 接入模型渠道</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9B%E5%BB%BA-secret-%E4%B8%8E-modelconfig"><span class="nav-number">6.1.</span> <span class="nav-text"> 创建 Secret 与 ModelConfig</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%B2%99%E7%AE%B1%E5%87%BA%E7%BD%91%E7%9A%84%E8%BE%B9%E7%95%8C%E4%B8%8E-origin"><span class="nav-number">6.2.</span> <span class="nav-text"> 沙箱出网的边界与 origin</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8A%8A%E4%BB%A3%E7%90%86%E7%9B%B4%E6%8E%A5%E6%94%BE%E8%BF%9B-allowlist-%E8%83%BD%E9%80%9A%E5%90%97"><span class="nav-number">6.3.</span> <span class="nav-text"> 把代理直接放进 allowlist 能通吗</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E8%AE%A9-egress-%E7%BD%91%E5%85%B3%E8%87%AA%E5%B7%B1%E8%B5%B0%E4%BB%A3%E7%90%86"><span class="nav-number">6.4.</span> <span class="nav-text"> 为什么不让 Egress 网关自己走代理</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%80%9A%E8%BF%87%E4%B8%AD%E7%BB%A7%E6%8E%A5%E5%85%A5%E6%A8%A1%E5%9E%8B%E7%BD%91%E5%85%B3"><span class="nav-number">6.5.</span> <span class="nav-text"> 通过中继接入模型网关</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%88%9B%E5%BB%BA-agent-%E5%B9%B6%E9%AA%8C%E8%AF%81%E4%BC%9A%E8%AF%9D"><span class="nav-number">7.</span> <span class="nav-text"> 创建 Agent 并验证会话</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9B%E5%BB%BA-agent"><span class="nav-number">7.1.</span> <span class="nav-text"> 创建 Agent</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%A4%E8%BD%AE%E4%BC%9A%E8%AF%9D%E5%AE%9E%E6%B5%8B"><span class="nav-number">7.2.</span> <span class="nav-text"> 两轮会话实测</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">8.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">324</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
