@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="容器技术和 sandbox 技术是理解 Substrate 运行时的基础。本文先不进入具体实现，而是对这套技术栈做一次全面的背景介绍。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Substrate 学习 02：容器技术概览">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/12/go-substrate-02/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="容器技术和 sandbox 技术是理解 Substrate 运行时的基础。本文先不进入具体实现，而是对这套技术栈做一次全面的背景介绍。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-12T15:13:25.000Z">
+<meta property="article:modified_time" content="2026-12-12T15:20:00.397Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="Go">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/12/go-substrate-02/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Substrate 学习 02：容器技术概览 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/12/go-substrate-02/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Substrate 学习 02：容器技术概览
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-12 23:13:25" itemprop="dateCreated datePublished" datetime="2026-12-12T23:13:25+08:00">2026-12-12</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/Go/" itemprop="url" rel="index"><span itemprop="name">Go</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>容器技术和 sandbox 技术是理解 Substrate 运行时的基础。本文先不进入具体实现，而是对这套技术栈做一次全面的背景介绍。</p>
+<span id="more"></span>
+<ul>
+<li>容器到底隔离了什么，和虚拟机有什么区别。</li>
+<li>Docker 由哪些组件构成，<code>docker run</code> 背后发生了什么。</li>
+<li>OCI 标准定义了什么，为什么 Docker 镜像可以在别的运行时里运行。</li>
+<li>Kubernetes 如何通过 CRI 使用容器运行时，为什么它不再依赖 Docker Engine。</li>
+<li>gVisor 和 Kata Containers + Cloud Hypervisor 分别如何提供 sandbox，以及 Substrate 为什么需要它们。</li>
+</ul>
+<p>本文仍以 <strong>Substrate v1.1.0-rc.2</strong> 为基准，但大部分内容是通用的容器技术背景。</p>
+<h2 id="从隔离一个进程说起"><a class="markdownIt-Anchor" href="#从隔离一个进程说起"></a> 从“隔离一个进程”说起</h2>
+<p><strong>容器本质上仍然是宿主机上的进程</strong>，只是这个进程看到了一套被隔离过的系统资源。Linux 上常用的隔离机制包括：</p>
+<ul>
+<li><strong>namespace</strong>：决定进程“能看到什么”。例如 PID namespace 让容器里的进程以为自己是 PID 1；mount namespace 提供独立的挂载视图；network namespace 提供独立的网卡、路由和端口空间；UTS namespace 隔离主机名；IPC namespace 隔离共享内存和消息队列。</li>
+<li><strong>cgroup</strong>：决定进程“能用多少”。CPU、内存、I/O 等资源通过 cgroup 统计和限制。cgroup v2 用统一的层级组织这些控制器。</li>
+<li><strong>capabilities</strong>：把 root 的超能力拆成细粒度权限，例如 <code>CAP_NET_ADMIN</code>、<code>CAP_SYS_ADMIN</code>。容器可以只保留运行所需的一小部分。</li>
+<li><strong>seccomp</strong>：限制进程可以调用哪些系统调用。Docker 默认会加载一份 seccomp 配置，减少危险系统调用。</li>
+<li><strong>LSM（Linux Security Module）</strong>：Linux 内核的安全模块框架；AppArmor、SELinux 等都基于它提供额外的强制访问控制。</li>
+</ul>
+<p>这些机制组合起来，让一个进程拥有独立的文件系统视图、进程视图、网络视图和资源上限。但它使用的仍然是<strong>宿主机的内核</strong>。容器里的应用发起系统调用时，请求直接进入宿主内核；如果内核有漏洞，或者容器获得了过多 capability，隔离就可能被突破。</p>
+<p>虚拟机走的是另一条路：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">容器                                虚拟机</span><br><span class="line">┌──────────────────────┐            ┌──────────────────────┐</span><br><span class="line">│ 应用进程 A            │            │ 应用进程 A            │</span><br><span class="line">│ 应用进程 B            │            │ 应用进程 B            │</span><br><span class="line">├──────────────────────┤            ├──────────────────────┤</span><br><span class="line">│ 宿主机内核（共享）     │            │ guest 内核（每个 VM）  │</span><br><span class="line">├──────────────────────┤            ├──────────────────────┤</span><br><span class="line">│ 宿主机                │            │ Hypervisor / VMM      │</span><br><span class="line">└──────────────────────┘            ├──────────────────────┤</span><br><span class="line">                                    │ 宿主机内核            │</span><br><span class="line">                                    └──────────────────────┘</span><br></pre></td></tr></table></figure>
+<ul>
+<li><strong>容器</strong>：应用和宿主机共享同一个内核，隔离由内核提供的 namespace、cgroup 等机制完成；启动快、密度高，但隔离强度取决于内核和权限配置。</li>
+<li><strong>虚拟机</strong>：每个 VM 运行自己的 guest 内核，应用的系统调用先进入 guest 内核，再由 Hypervisor/VMM 与宿主机交互；隔离更彻底，但启动和内存开销更大。</li>
+</ul>
+<p>后面要讲的 gVisor 和 Kata Containers，正好代表了两条增强隔离的路线：</p>
+<ul>
+<li>gVisor：不要求硬件虚拟化，在用户态实现一个“内核”，拦截应用系统调用。</li>
+<li>Kata Containers：为每个 sandbox 启动一台轻量 VM，让应用使用 guest 内核。</li>
+</ul>
+<h2 id="docker-到底是什么"><a class="markdownIt-Anchor" href="#docker-到底是什么"></a> Docker 到底是什么</h2>
+<p>说到容器技术，就绕不开 Docker。Docker 最初让 <code>把应用和依赖打成一个镜像，然后在任何机器上运行</code> 变得简单。它既不是 Linux 内核功能的名字，也不是唯一的容器运行时。更准确地说，<a target="_blank" rel="noopener" href="https://docs.docker.com/get-started/docker-overview/">Docker</a> 是一套围绕容器镜像和容器生命周期的工具链与平台。</p>
+<h3 id="docker-的服务组件"><a class="markdownIt-Anchor" href="#docker-的服务组件"></a> Docker 的服务组件</h3>
+<p>一次 <code>docker run</code> 背后通常有下面这条调用链：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">docker CLI</span><br><span class="line">   │  REST / Unix socket</span><br><span class="line">   ▼</span><br><span class="line">dockerd（Docker Engine 守护进程）</span><br><span class="line">   │  gRPC</span><br><span class="line">   ▼</span><br><span class="line">containerd（容器生命周期和内容存储）</span><br><span class="line">   │</span><br><span class="line">   ▼</span><br><span class="line">containerd-shim（每个容器一个 shim 进程）</span><br><span class="line">   │</span><br><span class="line">   ▼</span><br><span class="line">runc（OCI runtime）</span><br><span class="line">   │  clone / namespaces / cgroups / pivot_root / exec</span><br><span class="line">   ▼</span><br><span class="line">容器进程</span><br></pre></td></tr></table></figure>
+<p>各组件的作用：</p>
+<p>Docker Engine 本身是一个完整的产品，发行版中集成了 CLI、<code>dockerd</code>、containerd、<code>runc</code> 以及 BuildKit 等组件；Docker 生态还包含 Compose、Swarm 等上层工具。下面列的是这些组件各自的职责，它们不是同一层级的替代关系：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docker</code> CLI</td>
+<td>用户命令行，把请求发给 Docker Engine API；本身不创建容器</td>
+</tr>
+<tr>
+<td><code>dockerd</code></td>
+<td>Docker Engine 的守护进程和 API 入口，负责 Docker 特有的镜像构建、网络、卷、日志、认证等功能，并把底层容器生命周期交给 containerd</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://containerd.io/">containerd</a></td>
+<td>通用容器生命周期守护进程，管理镜像内容、snapshot、容器和 task；它既被 Docker Engine 使用，也可以脱离 Docker 被 Kubernetes 直接使用</td>
+</tr>
+<tr>
+<td><code>containerd-shim</code></td>
+<td>每个容器一个 shim，负责持有标准输入输出、回收退出状态，让容器不依赖 <code>dockerd</code>/containerd 进程存活</td>
+</tr>
+<tr>
+<td><code>runc</code></td>
+<td>OCI runtime 的参考实现，真正创建 namespace、cgroup、挂载根文件系统并启动容器进程</td>
+</tr>
+<tr>
+<td>BuildKit</td>
+<td>现代镜像构建后端，解析 Dockerfile、执行构建步骤并生成镜像层</td>
+</tr>
+<tr>
+<td>Registry</td>
+<td>镜像仓库，例如 Docker Hub 或私有 registry，按 manifest 和 blob 分发镜像</td>
+</tr>
+<tr>
+<td>Docker Compose</td>
+<td>用 YAML 描述多容器应用，常用于开发环境；它是 Docker 的上层工具，不参与单个容器的底层创建</td>
+</tr>
+<tr>
+<td>Docker Swarm</td>
+<td>Docker 自带的集群编排模式；Kubernetes 是另一种（也更常见的）容器编排系统</td>
+</tr>
+</tbody>
+</table>
+<p>几个容易混淆的点：</p>
+<ul>
+<li><strong>Docker Engine 是一整套产品，containerd 是它集成的通用组件</strong>。<code>dockerd</code> 是 Docker Engine 的守护进程，向 CLI 提供 API，并处理镜像构建、网络、卷等产品功能；容器和镜像的底层生命周期由 containerd 管理。containerd 是独立项目，也可以脱离 Docker，被 Kubernetes 等系统直接使用。</li>
+<li><strong>containerd 不是 Docker 专属，也不是 OCI runtime 本身</strong>。它是 CNCF 项目，向上提供镜像和容器生命周期管理，向下通过 shim 调用 OCI runtime（如 <code>runc</code>）创建容器；Kubernetes 则通过 CRI 使用 containerd、CRI-O 这类高层容器运行时。</li>
+<li><strong>runc 不是常驻进程</strong>。它创建完容器、启动容器进程后就退出；真正长期存在的是 shim 和容器进程。Docker 默认使用 <code>runc</code>，也可以通过 daemon 配置换成其他 OCI runtime。</li>
+<li><strong>BuildKit 只负责构建</strong>。它把 Dockerfile 变成镜像层，不负责运行容器。</li>
+<li><strong>Compose 和 Swarm 是更高层的工具</strong>。Compose 面向开发环境的多容器编排，Swarm 是 Docker 自带的集群编排；Substrate 和 Kubernetes 都不依赖它们。</li>
+</ul>
+<h3 id="docker-run-发生了什么"><a class="markdownIt-Anchor" href="#docker-run-发生了什么"></a> <code>docker run</code> 发生了什么</h3>
+<p>简化成一条路径：</p>
+<ol>
+<li><code>docker</code> CLI 通过 Unix socket 把请求发给 <code>dockerd</code>。</li>
+<li><code>dockerd</code> 通过 containerd 检查本地内容存储；缺失时从 registry 拉取 manifest、config 和各个 layer。</li>
+<li>containerd 把镜像层解压到本地 snapshot，并准备一个可写层。</li>
+<li>containerd 创建一个 shim 进程。</li>
+<li>shim 调用 <code>runc</code>，<code>runc</code> 根据 OCI runtime spec 创建 namespace、cgroup、挂载和根文件系统，然后执行配置中的进程（来自镜像的 <code>ENTRYPOINT</code>/<code>CMD</code>）。</li>
+<li><code>runc</code> 退出，shim 继续作为容器进程的父进程，负责转发信号和收集退出状态。</li>
+</ol>
+<h3 id="镜像-层-网络和卷"><a class="markdownIt-Anchor" href="#镜像-层-网络和卷"></a> 镜像、层、网络和卷</h3>
+<p>Docker 镜像由多个只读层叠加而成。Dockerfile 中的每条构建指令通常会生成一层，例如安装软件包、复制文件、设置环境变量。容器启动时，Docker 在只读层之上再加一个<strong>可写层</strong>：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">容器可写层（容器删除后消失）</span><br><span class="line">├── 镜像层 3</span><br><span class="line">├── 镜像层 2</span><br><span class="line">└── 镜像层 1</span><br></pre></td></tr></table></figure>
+<p>这种分层带来两个直接结果：</p>
+<ul>
+<li>多个容器可以共享相同的只读镜像层，节省磁盘和内存。</li>
+<li>容器内的写入默认进入可写层，容器删除后丢失；需要持久化的数据应使用 volume 或 bind mount。</li>
+</ul>
+<p>Docker 的网络也常被误解。默认的 bridge 网络会创建 <code>docker0</code> 网桥和一对 veth 设备，把容器接到网桥上；容器访问外部时通常经过 iptables NAT；用户自定义 bridge 网络还提供内置 DNS，让容器可以通过服务名互相访问。除此之外还有 host、none、overlay、macvlan 等网络模式。</p>
+<p>Docker Desktop 在 macOS 和 Windows 上会先运行一台 Linux 虚拟机，再在虚拟机里运行 Docker Engine。</p>
+<h2 id="oci把容器格式标准化"><a class="markdownIt-Anchor" href="#oci把容器格式标准化"></a> OCI：把容器格式标准化</h2>
+<p>Docker 早期使用自己的镜像格式和运行时接口。随着容器生态变大，社区需要一个厂商中立的标准，于是有了 <strong>Open Container Initiative（OCI）</strong>。</p>
+<p>OCI 主要定义三类规范：</p>
+<table>
+<thead>
+<tr>
+<th>规范</th>
+<th>定义什么</th>
+<th>典型内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/opencontainers/image-spec">Image Specification</a></td>
+<td>镜像如何表示和分发</td>
+<td>manifest、config、layer、index、digest</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/opencontainers/runtime-spec">Runtime Specification</a></td>
+<td>运行时如何启动容器</td>
+<td>bundle、<code>config.json</code>、rootfs、生命周期</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://github.com/opencontainers/distribution-spec">Distribution Specification</a></td>
+<td>registry 如何提供镜像</td>
+<td>pull、push、manifest 和 blob API</td>
+</tr>
+</tbody>
+</table>
+<h3 id="oci-镜像"><a class="markdownIt-Anchor" href="#oci-镜像"></a> OCI 镜像</h3>
+<p>一个 OCI 镜像可以简化为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">image index（可选，多架构时用来选择平台）</span><br><span class="line">  └── manifest</span><br><span class="line">        ├── config</span><br><span class="line">        │     ├── 环境变量、Entrypoint、Cmd、工作目录</span><br><span class="line">        │     └── rootfs.diff_ids（各层的摘要）</span><br><span class="line">        └── layers</span><br><span class="line">              ├── layer 1（tar，通常是压缩的）</span><br><span class="line">              ├── layer 2</span><br><span class="line">              └── layer 3</span><br></pre></td></tr></table></figure>
+<p>所有内容都用 digest 标识，因此镜像可以被内容寻址地缓存和校验。多架构镜像通过 image index 选择匹配当前平台的 manifest；这也是为什么同一个 <code>nginx</code> 标签可以同时提供 amd64 和 arm64 版本。</p>
+<p>OCI 镜像只描述“文件系统 + 配置”，不描述“此刻正在运行的容器”。运行中的容器还需要可写层、namespace、cgroup、网络等运行时状态。</p>
+<h3 id="oci-runtime"><a class="markdownIt-Anchor" href="#oci-runtime"></a> OCI runtime</h3>
+<p>OCI runtime 接收一个 <strong>bundle</strong>：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">bundle/</span><br><span class="line">├── config.json</span><br><span class="line">└── rootfs/</span><br></pre></td></tr></table></figure>
+<p><code>config.json</code> 描述：</p>
+<ul>
+<li>要执行的进程、参数、环境变量和工作目录。</li>
+<li>根文件系统在哪里。</li>
+<li>需要创建哪些 namespace。</li>
+<li>cgroup 资源限制。</li>
+<li>capabilities、seccomp、LSM 等安全设置。</li>
+<li>挂载点和 hooks。</li>
+</ul>
+<p>OCI runtime 的职责是读取这个配置，创建隔离环境并启动进程。常见的 OCI runtime 实现包括：</p>
+<ul>
+<li><code>runc</code>：参考实现，Docker 和 containerd 默认使用的运行时。</li>
+<li><code>crun</code>：Red Hat 用 C 编写的轻量实现，内存占用和启动开销比 <code>runc</code> 更低。</li>
+<li><code>runsc</code>：gVisor 提供的运行时，用用户态内核承载容器。</li>
+<li><code>kata-runtime</code>：Kata Containers 提供的运行时，为容器启动一台轻量 VM。</li>
+</ul>
+<p><code>容器运行时</code> 本身是一个容易混淆的词，按职责通常分成两层：</p>
+<table>
+<thead>
+<tr>
+<th>层次</th>
+<th>职责</th>
+<th>典型实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>高层运行时</strong></td>
+<td>拉取和解包镜像、通过 snapshotter 管理文件系统层、维护容器网络和生命周期，对外提供 CRI 或 gRPC API，再调用底层运行时</td>
+<td>containerd、CRI-O</td>
+</tr>
+<tr>
+<td><strong>低层运行时（OCI runtime）</strong></td>
+<td>按 OCI Runtime Spec 创建和运行容器。接收已经准备好的 bundle，创建 namespace、cgroup 和根文件系统，启动进程</td>
+<td><code>runc</code>、<code>crun</code>、<code>runsc</code>、<code>kata-runtime</code></td>
+</tr>
+</tbody>
+</table>
+<p>OCI 规范约束的是低层运行时。containerd、CRI-O 不是 OCI runtime，而是调用 OCI runtime 的高层组件；前文说“Kubernetes 通过 CRI 使用 containerd、CRI-O 这类容器运行时”，指的是高层运行时。日常说“容器运行时”时，需要结合上下文判断指哪一层。</p>
+<p>OCI 只标准化了低层运行时，并没有规定高层运行时。但这不妨碍高层运行时被复用：</p>
+<ul>
+<li>containerd 既可以被 Docker Engine 通过 <code>dockerd</code> 调用，也可以被 Kubernetes 通过 CRI 调用</li>
+<li>两者只是上层接口不同，底层仍然把 bundle 交给 <code>runc</code> 这类 OCI runtime 执行</li>
+<li>containerd 可以配置不同的 OCI Runtime，例如 runc、crun、runsc</li>
+</ul>
+<h3 id="docker-与-oci-的关系"><a class="markdownIt-Anchor" href="#docker-与-oci-的关系"></a> Docker 与 OCI 的关系</h3>
+<p>可以用一句话概括：</p>
+<blockquote>
+<p>Docker 是容器生态中最早、最流行的实现之一；OCI 是把镜像和运行时接口标准化的规范。</p>
+</blockquote>
+<p>Docker 使用 OCI 兼容的镜像格式，也参与了 OCI 标准的制定。今天说“Docker 镜像”时，通常指的是 OCI 兼容的容器镜像。<strong>OCI 不定义 Docker CLI、<code>dockerd</code>、Dockerfile 构建格式、Docker Compose 或 Docker 的网络模型，这些仍然是 Docker 自己的产品能力</strong>。</p>
+<p>OCI 的关键价值在于建立容器镜像与容器运行时之间的标准化接口，实现构建、分发和运行的解耦。使用 Docker Build（Buildkit）、Buildah 等工具构建 OCI 兼容镜像，可以通过兼容 OCI Distribution Spec 的镜像仓库进行分发，再由 containerd 等容器管理组件拉取镜像，并交给兼容 OCI Runtime Spec 的运行时创建和运行容器。</p>
+<h2 id="kubernetes-如何使用容器"><a class="markdownIt-Anchor" href="#kubernetes-如何使用容器"></a> Kubernetes 如何使用容器</h2>
+<p>Kubernetes 不直接调用 Docker，也不直接调用 <code>runc</code>。<strong>它在 kubelet 和高层容器运行时之间定义了一层 Container Runtime Interface（CRI）</strong>，其接口定义见 <a target="_blank" rel="noopener" href="https://github.com/kubernetes/cri-api">kubernetes/cri-api</a>。</p>
+<h3 id="pod-与容器"><a class="markdownIt-Anchor" href="#pod-与容器"></a> Pod 与容器</h3>
+<p>Kubernetes 的最小调度单位是 Pod，而不是容器。一个 Pod 可以包含一个或多个容器，这些容器运行在同一个 Pod 环境中：</p>
+<ul>
+<li>共享网络环境：使用同一个 Network Namespace，因此共享 IP 地址和端口空间，可以通过 localhost 相互通信。</li>
+<li>共享 IPC 和 UTS Namespace：可以共享进程间通信资源，以及主机名等信息。</li>
+<li>共享存储：可以挂载同一个 Volume，在不同容器之间共享文件。</li>
+<li>进程和文件系统隔离：容器通常拥有各自的 PID Namespace 和 Mount Namespace，并通过各自的 Cgroup 进行资源管理。</li>
+</ul>
+<p>为了实现网络共享，Kubernetes 通常会先创建一个基础容器来持有 Pod 的 Network Namespace，其他容器再加入这个网络环境。在使用 gVisor、Kata 等不同运行时的情况下，底层实现可能有所不同。</p>
+<p>需要注意：Pod 是 Kubernetes 的调度和资源组织单位，一个 Pod 内的多个容器共享部分资源，但并不意味着它们运行在同一个容器中。</p>
+<h3 id="cri-调用链"><a class="markdownIt-Anchor" href="#cri-调用链"></a> CRI 调用链</h3>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">kubectl</span><br><span class="line">  └── kube-apiserver</span><br><span class="line">        └── kubelet（每个节点）</span><br><span class="line">              └── CRI（gRPC）</span><br><span class="line">                    ├── containerd</span><br><span class="line">                    │     └── containerd-shim-runc-v2</span><br><span class="line">                    │           └── runc</span><br><span class="line">                    └── CRI-O</span><br><span class="line">                          └── ...</span><br><span class="line">                                └── OCI runtime</span><br><span class="line">                                      └── 容器进程</span><br></pre></td></tr></table></figure>
+<p>CRI 主要包含两组服务：</p>
+<ul>
+<li><strong>RuntimeService</strong>：创建/删除 Pod 的运行环境、创建/启动/停止容器、执行命令、查询状态。</li>
+<li><strong>ImageService</strong>：拉取、列出和删除镜像。</li>
+</ul>
+<p>containerd 和 CRI-O 都实现了 CRI；<code>runc</code>、<code>runsc</code>、<code>kata-runtime</code> 则实现 OCI runtime 接口。层次不同，解决的问题也不同：</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>解决的问题</th>
+<th>典型实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OCI image spec</td>
+<td>镜像长什么样</td>
+<td>Docker、BuildKit、registry</td>
+</tr>
+<tr>
+<td>OCI runtime spec</td>
+<td>如何启动一个容器</td>
+<td>runc、crun、runsc、kata-runtime</td>
+</tr>
+<tr>
+<td>CRI</td>
+<td>kubelet 如何调用容器运行时</td>
+<td>containerd、CRI-O</td>
+</tr>
+<tr>
+<td>Kubernetes</td>
+<td>调度、编排、Service、Pod 生命周期</td>
+<td>kubelet、API Server、控制器</td>
+</tr>
+</tbody>
+</table>
+<h3 id="为什么-kubernetes-不再依赖-docker-engine"><a class="markdownIt-Anchor" href="#为什么-kubernetes-不再依赖-docker-engine"></a> 为什么 Kubernetes 不再依赖 Docker Engine</h3>
+<p>Kubernetes 早期通过 <strong>dockershim</strong> 适配 Docker Engine。<strong>但 Docker Engine 并不是一个 CRI 实现，dockershim 需要维护一层额外适配</strong>。Kubernetes 1.24 移除了 dockershim，<strong>节点上通常直接使用 containerd 或 CRI-O</strong>。</p>
+<p>这不影响镜像兼容性：</p>
+<ul>
+<li>Docker 构建的镜像仍然是 OCI 兼容镜像。</li>
+<li>containerd 可以直接拉取和运行这些镜像。</li>
+<li>Kubernetes 通过 CRI 调用 containerd，containerd 再调用 OCI runtime。</li>
+</ul>
+<p>所以在 Kubernetes 节点上，<code>docker</code> 命令可能根本不存在，但容器仍然可以正常运行；排查问题时常用的命令也变成了 <code>crictl</code> 和 <code>ctr</code>。</p>
+<h3 id="runtimeclass"><a class="markdownIt-Anchor" href="#runtimeclass"></a> RuntimeClass</h3>
+<p>Kubernetes 还提供了 <a target="_blank" rel="noopener" href="https://kubernetes.io/docs/concepts/containers/runtime-class/"><code>RuntimeClass</code></a>，允许不同的 Pod 选择不同的运行时处理器。例如：</p>
+<ul>
+<li>普通 Pod 使用 runc。</li>
+<li>需要更强隔离的 Pod 使用 gVisor 的 <code>runsc</code>。</li>
+<li>需要虚拟机隔离的 Pod 使用 Kata Containers。</li>
+</ul>
+<p>containerd 的配置会把 RuntimeClass 名称映射到具体的 runtime binary。</p>
+<h2 id="gvisor用户态内核"><a class="markdownIt-Anchor" href="#gvisor用户态内核"></a> gVisor：用户态内核</h2>
+<p>gVisor 的设计核心是<strong>在用户态实现一个 Linux 兼容的内核</strong>（gVisor 称之为 application kernel）。应用照常发起系统调用，但这些调用先被 gVisor 的 Sentry 拦截并在用户态处理，只有少数必要的操作才会转交给宿主内核。这样宿主机内核不再直接暴露给不受信任的应用，隔离强度高于普通容器，同时又不依赖硬件虚拟化。它的架构说明见 <a target="_blank" rel="noopener" href="https://gvisor.dev/docs/architecture_guide/">gVisor Architecture Guide</a>。</p>
+<h3 id="sentry-gofer-和-netstack"><a class="markdownIt-Anchor" href="#sentry-gofer-和-netstack"></a> Sentry、gofer 和 netstack</h3>
+<p>gVisor 的核心组件包括：</p>
+<ul>
+<li><strong>Sentry</strong>：用户态内核，实现 Linux 系统调用接口。应用发起系统调用时，请求被 Sentry 拦截和处理。</li>
+<li><strong>gofer</strong>：文件系统代理，帮助 Sentry 访问 sandbox 外部的文件。</li>
+<li><strong>netstack</strong>：用户态网络协议栈，处理 sandbox 内的 TCP/IP。</li>
+<li><strong><code>runsc</code></strong>：gVisor 提供的 OCI runtime，负责创建 gVisor sandbox（沙箱），并在其中按 OCI 规范启动和管理应用容器；一个 sandbox 对应一个独立的 Sentry 实例。</li>
+</ul>
+<p>可以把它画成：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">宿主 Linux 内核</span><br><span class="line">  └── runsc sandbox</span><br><span class="line">        ├── Sentry（用户态内核）</span><br><span class="line">        │     ├── 应用容器 A（独立 namespace / rootfs）</span><br><span class="line">        │     └── 应用容器 B（独立 namespace / rootfs）</span><br><span class="line">        ├── gofer ──&gt; 宿主机文件</span><br><span class="line">        └── netstack ──&gt; 宿主机网络</span><br></pre></td></tr></table></figure>
+<p>图中的“应用容器”是由 OCI 镜像启动的普通容器，由 <code>runsc</code> 按 OCI runtime 接口创建：每个容器有自己的 rootfs、namespace 和进程，但它们共享同一个 Sentry。<strong>因此一个 gVisor sandbox 可以承载多个容器，但只有一个 Sentry；不同的 gVisor sandbox 则各有独立的 Sentry</strong>。</p>
+<p>应用的大部分系统调用在 Sentry 内部完成，只有少量操作需要 Sentry 再向宿主内核发起系统调用。这样，宿主内核暴露给不可信应用的表面积变小了。</p>
+<p>gVisor 的 “platform” 决定 Sentry 如何拦截系统调用，常见选项包括 <code>ptrace</code>、<code>systrap</code> 和 <code>KVM</code>。其中 KVM 平台会利用硬件虚拟化，但 gVisor 也可以在不需要 <code>/dev/kvm</code> 的环境中运行，这是它和 Kata 的一个重要区别。</p>
+<h3 id="gvisor-与容器"><a class="markdownIt-Anchor" href="#gvisor-与容器"></a> gVisor 与容器</h3>
+<p>runsc 是 gVisor 提供的 OCI Runtime，负责按照 OCI Runtime Spec 创建和管理容器。<strong>与传统 runc 直接使用宿主机 Linux 内核不同，runsc 通过 gVisor 提供的 Sandbox 隔离运行环境</strong>，由 Sentry 用户态内核处理应用程序的系统调用。一个 Sandbox 可以承载一个或多个容器，同一 Sandbox 内的容器共享 Sentry 提供的内核服务。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">      gVisor Sandbox</span><br><span class="line">┌─────────────────────────┐</span><br><span class="line">│                         │</span><br><span class="line">│    Sentry（用户态内核）  │</span><br><span class="line">│             ↑           │</span><br><span class="line">│       ┌─────┴─────┐     │</span><br><span class="line">│       │           │     │</span><br><span class="line">│  Container A  Container B</span><br><span class="line">│    App A        App B   │</span><br><span class="line">│                         │</span><br><span class="line">└─────────────────────────┘</span><br></pre></td></tr></table></figure>
+<p>由于实现了 OCI runtime 接口，<code>runsc</code> 可以替换 <code>runc</code> 作为低层运行时。Docker Engine 和 Kubernetes 通常都通过 containerd 使用它：前者在 daemon 配置里把某个 runtime 指向 <code>runsc</code>，后者通过 containerd 的运行时配置和 <code>RuntimeClass</code> 选用；上层的镜像格式和容器配置都不需要改变。</p>
+<p>隔离边界可以这样理解：</p>
+<ul>
+<li><strong>sandbox 之间</strong>：每个 sandbox 有自己的 Sentry，是较强的隔离边界。</li>
+<li><strong>sandbox 内的容器之间</strong>：靠 namespace、rootfs 等容器机制隔离，但它们共享同一个 Sentry 内核。</li>
+</ul>
+<p>gVisor 支持 checkpoint/restore，这也是 Substrate 能把 actor 暂停、保存和恢复的基础。</p>
+<h3 id="substrate-中的-gvisor"><a class="markdownIt-Anchor" href="#substrate-中的-gvisor"></a> Substrate 中的 gVisor</h3>
+<p>Substrate 的 <code>gvisor</code> sandbox class 直接使用 <code>runsc</code>：</p>
+<ul>
+<li>每个 actor 对应一个 gVisor sandbox，有自己的 Sentry。</li>
+<li>同一 actor 的多个应用容器共享这个 Sentry，但各自有 rootfs 和 namespace。</li>
+<li>资源限制主要按 actor 级别设置；per-container 的 CPU/内存限额会被接受，但当前 gVisor 只执行 actor 级限额。</li>
+<li><code>VOLUMES</code> 和 <code>ROOTFS</code> 快照保存为 <code>runsc</code> 的 filesystem checkpoint bundle；<code>MEMORY</code> 快照还包含进程内存。</li>
+</ul>
+<h2 id="kata-containers每个-sandbox-一台轻量-vm"><a class="markdownIt-Anchor" href="#kata-containers每个-sandbox-一台轻量-vm"></a> Kata Containers：每个 sandbox 一台轻量 VM</h2>
+<p>Kata Containers 走的是另一条路线：<strong>用一台轻量虚拟机来承载容器</strong>。项目代码和文档见 <a target="_blank" rel="noopener" href="https://github.com/kata-containers/kata-containers">kata-containers/kata-containers</a>，本文所涉及的 VMM 是 <a target="_blank" rel="noopener" href="https://www.cloudhypervisor.org/">Cloud Hypervisor</a>。</p>
+<h3 id="kata-的组件"><a class="markdownIt-Anchor" href="#kata-的组件"></a> Kata 的组件</h3>
+<p>Kata 的典型组件包括：</p>
+<ul>
+<li><strong><code>kata-runtime</code></strong>：实现 OCI runtime 接口，负责创建 VM、启动容器。</li>
+<li><strong>VMM</strong>：虚拟机监视器，例如 QEMU 或 Cloud Hypervisor。</li>
+<li><strong>guest kernel</strong>：每个 VM 内部运行的 Linux 内核。</li>
+<li><strong><code>kata-agent</code></strong>：运行在 guest 内的代理，负责启动、停止容器，和宿主机上的 runtime 通信。</li>
+<li><strong><code>virtiofsd</code></strong>：通过 virtio-fs 把宿主机的目录共享给 guest。</li>
+<li><strong><code>containerd-shim-kata-v2</code></strong>：Kata 在 containerd 下的 shim，把 CRI/containerd 的请求转给 <code>kata-runtime</code>，即把 containerd 的容器管理请求转换成 Kata 能够理解和执行的操作。</li>
+</ul>
+<p>在标准 Kubernetes 路径中，Kata 的调用链大致是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">kubelet</span><br><span class="line">  └── CRI</span><br><span class="line">        └── containerd</span><br><span class="line">              └── containerd-shim-kata-v2</span><br><span class="line">                    └── kata-runtime</span><br><span class="line">                          └── Cloud Hypervisor / QEMU</span><br><span class="line">                                └── guest 内核</span><br><span class="line">                                      └── kata-agent</span><br><span class="line">                                            ├── 应用容器 A</span><br><span class="line">                                            └── 应用容器 B</span><br></pre></td></tr></table></figure>
+<p>每个 Pod 对应一台 VM；Pod 内的容器共享 guest 内核、网络 namespace 和卷，但通过 guest 内的 cgroup 和 namespace 相互隔离。<strong>应用的系统调用进入 <strong>guest 内核</strong>，不直接进入宿主机内核，因此隔离边界比普通容器更强</strong>。</p>
+<h3 id="substrate-中的-microvm"><a class="markdownIt-Anchor" href="#substrate-中的-microvm"></a> Substrate 中的 microVM</h3>
+<p>前面介绍的 Kata 调用链是 containerd 通过 <code>containerd-shim-kata-v2</code> 调用 <code>kata-runtime</code>，再由 <code>kata-runtime</code> 启动 Cloud Hypervisor 和 guest。Substrate 只复用这条链路的下半段：</p>
+<ul>
+<li>Substrate 的 <code>microvm</code> sandbox class 仍使用 Cloud Hypervisor、guest 内核、<code>kata-agent</code> 和 virtio-fs</li>
+<li>但由 worker 容器里的 <code>ateworker-microvm</code> 直接启动 Cloud Hypervisor，不经过 containerd 和 <code>kata-runtime</code>：</li>
+</ul>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">worker Pod 内的 worker 容器</span><br><span class="line">  └── Cloud Hypervisor VM</span><br><span class="line">        ├── guest 内核</span><br><span class="line">        ├── kata-agent（guest 内的 init/agent）</span><br><span class="line">        ├── 应用容器 A（guest namespace + cgroup）</span><br><span class="line">        └── 应用容器 B（guest namespace + cgroup）</span><br><span class="line">              ▲</span><br><span class="line">              │ virtio-fs</span><br><span class="line">        host 上的 rootfs overlay、卷和系统文件</span><br></pre></td></tr></table></figure>
+<p>几个关键点：</p>
+<ul>
+<li>每个 actor 一台 VM，VM 是 actor 的 sandbox。</li>
+<li>容器 rootfs 的 overlay 在宿主机上组装，通过 virtio-fs 共享给 guest；因此 rootfs 写入主要消耗宿主 page cache，而不是 guest 内存。</li>
+<li><code>kata-agent</code> 在 guest 内启动应用容器，并用 guest cgroup 执行 per-container 的资源限制。</li>
+<li>暂停时使用 Cloud Hypervisor 的 VM 快照；恢复时用 <code>userfaultfd</code> 按需加载内存页。</li>
+<li><code>VOLUMES</code> 和 <code>ROOTFS</code> 快照以 tar 形式保存宿主机上的目录，因此不依赖 guest 内核或 Cloud Hypervisor 的版本。</li>
+</ul>
+<h2 id="容器生态的组件分层"><a class="markdownIt-Anchor" href="#容器生态的组件分层"></a> 容器生态的组件分层</h2>
+<p>前面分别介绍了 Docker、OCI、CRI、gVisor 和 Kata，涉及的组件很多，容易混在一起。实际上，它们并不处于同一个层次：</p>
+<ul>
+<li><strong>Docker Engine</strong>：提供完整的容器管理能力，包括镜像、容器、网络和存储管理。</li>
+<li><strong>Kubernetes</strong>：负责集群层面的容器编排，通过 CRI 对接高层容器运行时。</li>
+<li><strong>OCI</strong>：定义镜像格式、容器运行时规范和镜像分发规范。</li>
+<li><strong>containerd / CRI-O</strong>：高层容器运行时，负责容器生命周期管理，并对接底层运行时。</li>
+<li><strong>runc / gVisor / Kata</strong>：OCI runtime，负责创建容器执行环境，但采用不同的隔离实现。</li>
+</ul>
+<p>先看两条主要的容器管理链路：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br></pre></td><td class="code"><pre><span class="line">            容器管理与编排</span><br><span class="line">                   │</span><br><span class="line">    ┌──────────────┴──────────────┐</span><br><span class="line">    │                             │</span><br><span class="line">Docker 体系                   Kubernetes 体系</span><br><span class="line">    │                             │</span><br><span class="line">Docker CLI                     kubelet</span><br><span class="line">    │                             │</span><br><span class="line">  dockerd                        CRI</span><br><span class="line">    │                             │</span><br><span class="line">    └──────────────┬──────────────┘</span><br><span class="line">                   │</span><br><span class="line">            高层容器运行时</span><br><span class="line">                   │</span><br><span class="line">          ┌────────┴────────┐</span><br><span class="line">          │                 │</span><br><span class="line">      containerd          CRI-O</span><br><span class="line">          │                 │</span><br><span class="line">          └────────┬────────┘</span><br><span class="line">                   │</span><br><span class="line">            OCI Runtime / Shim</span><br><span class="line">                   │</span><br><span class="line">        ┌──────────┼──────────┐</span><br><span class="line">        │          │          │</span><br><span class="line">       runc       runsc    Kata Runtime</span><br><span class="line">        │          │          │</span><br><span class="line">        ▼          ▼          ▼</span><br><span class="line">   Linux 容器   gVisor 环境  Kata MicroVM</span><br><span class="line">        │          │          │</span><br><span class="line">        ▼          ▼          ▼</span><br><span class="line">   ┌────────┐  ┌────────┐  ┌────────┐</span><br><span class="line">   │  OCI   │  │  OCI   │  │  OCI   │</span><br><span class="line">   │ 应用容器│  │ 应用容器│  │ 应用容器│</span><br><span class="line">   └────────┘  └────────┘  └────────┘</span><br><span class="line">        │          │          │</span><br><span class="line">        ▼          ▼          ▼</span><br><span class="line">   Host Kernel   Sentry   Guest Kernel</span><br><span class="line">                    │          │</span><br><span class="line">                    ▼          ▼</span><br><span class="line">               Host Kernel  Hypervisor</span><br><span class="line">                               │</span><br><span class="line">                               ▼</span><br><span class="line">                           Host Kernel</span><br></pre></td></tr></table></figure>
+<p>这张图表达的是组件之间的逻辑关系，实际调用路径因系统而异：</p>
+<ul>
+<li>Docker Engine 通过内置的 containerd 和 shim 调用低层运行时，默认是 <code>runc</code>。</li>
+<li>Kubernetes 通过 CRI 调用 containerd 或 CRI-O，再由它们按配置选择低层运行时。</li>
+<li>gVisor 和 Kata 本身就可以认为是低层运行时（<code>runsc</code>、<code>kata-runtime</code>），可以配置到 containerd 中替换 <code>runc</code>。</li>
+</ul>
+<p>从不同层次看，各层组件的职责如下：</p>
+<table>
+<thead>
+<tr>
+<th>层次</th>
+<th>主要职责</th>
+<th>代表组件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>镜像构建</td>
+<td>根据 Dockerfile 或源码构建镜像</td>
+<td>Docker Build（BuildKit）、Buildah、Kaniko</td>
+</tr>
+<tr>
+<td>镜像分发</td>
+<td>存储和分发镜像 Manifest、Layer</td>
+<td>Docker Hub、Harbor、Distribution</td>
+</tr>
+<tr>
+<td>容器编排</td>
+<td>调度工作负载、管理 Pod 或多容器应用</td>
+<td>Kubernetes、Docker Swarm、Docker Compose</td>
+</tr>
+<tr>
+<td>容器引擎</td>
+<td>面向用户的容器管理产品，负责运行普通容器，并提供镜像、网络、卷等能力</td>
+<td>Docker Engine、Podman</td>
+</tr>
+<tr>
+<td>高层运行时</td>
+<td>管理镜像、snapshot 和容器生命周期，向下调用低层运行时</td>
+<td>containerd、CRI-O</td>
+</tr>
+<tr>
+<td>低层运行时</td>
+<td>根据 OCI Runtime Spec 创建和管理容器执行环境</td>
+<td>runc、crun、runsc、kata-runtime</td>
+</tr>
+</tbody>
+</table>
+<p>Docker Engine 内部集成了 containerd 和低层运行时；Kubernetes 则通过 CRI 调用 containerd 或 CRI-O，两者最终都落到同一组高层和低层运行时上。</p>
+<p>最后再强调下普通容器、gVisor 和 Kata 的区别：它们的核心差异不在镜像格式，也不在上层编排，而在于如何隔离容器中的应用进程。</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>运行时</th>
+<th>隔离方式</th>
+<th>内核</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>普通容器</td>
+<td>runc</td>
+<td>Namespace + Cgroups</td>
+<td>共享 Host Kernel</td>
+</tr>
+<tr>
+<td>gVisor</td>
+<td>runsc</td>
+<td>Sentry 拦截和处理系统调用</td>
+<td>Sentry 提供用户态内核实现，依赖 Host Kernel</td>
+</tr>
+<tr>
+<td>Kata</td>
+<td>Kata Runtime</td>
+<td>硬件虚拟化</td>
+<td>独立 Guest Kernel</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>普通容器直接利用 Linux 内核提供的隔离机制。</li>
+<li>gVisor 在应用和宿主机内核之间增加 Sentry，减少应用直接接触宿主机内核的机会。</li>
+<li>Kata 使用轻量级虚拟机提供额外的硬件虚拟化隔离边界。</li>
+</ul>
+<p>它们仍然可以使用 OCI 镜像，也可以接入 Docker 或 Kubernetes 的容器管理体系。</p>
+<p>理解这些关系后，再看 Docker 如何创建普通容器、Kubernetes 如何通过 RuntimeClass 选择 gVisor 或 Kata，就能把上层容器管理和底层隔离机制区分开来。</p>
+<h2 id="回到-substrate三层容器栈"><a class="markdownIt-Anchor" href="#回到-substrate三层容器栈"></a> 回到 Substrate：三层容器栈</h2>
+<p>把这些背景放回 Substrate，可以看到一个三层结构：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">Kubernetes worker Pod</span><br><span class="line">  └── worker 容器（由 Kubernetes 的运行时启动，通常是 containerd + runc）</span><br><span class="line">        └── actor sandbox（由 ateworker 创建，gVisor 或 microVM 二选一）</span><br><span class="line">              ├── gVisor 路径：runsc + Sentry</span><br><span class="line">              │     └── 应用容器（来自 ActorTemplate.containers）</span><br><span class="line">              │           └── 应用进程</span><br><span class="line">              └── microVM 路径：Cloud Hypervisor + Kata guest</span><br><span class="line">                    └── 应用容器（来自 ActorTemplate.containers）</span><br><span class="line">                          └── 应用进程</span><br></pre></td></tr></table></figure>
+<p>一个 actor sandbox 只会选择其中一条路径：在 gVisor 里，应用容器由 Sentry 承载；在 microVM 里，应用容器由 guest 内的 <code>kata-agent</code> 启动。两条路径下的应用容器都来自 <code>ActorTemplate.containers</code>，都跑在 worker 容器内部，不经过 Kubernetes 的 CRI。</p>
+<p>三层各自使用的技术不同：</p>
+<ul>
+<li><strong>最外层</strong>：Kubernetes 管理 worker Pod，使用标准 Pod、Deployment 和节点运行时。这一层可以用 containerd + runc，与普通 Kubernetes 工作负载没有区别。Pod 网络通常由 CNI 插件提供；actor 的流量不走 Docker bridge，而是在 worker Pod 内通过 Substrate 自己的私有网络和 <code>atunnel</code> 转发。</li>
+<li><strong>中间层</strong>：Substrate 的 <code>ateworker</code> 在 worker 容器内创建 actor sandbox。gVisor 路径直接调用 <code>runsc</code>，microVM 路径直接启动 Cloud Hypervisor 和 Kata guest。这一层不是 Kubernetes Pod，也不经过 CRI。</li>
+<li><strong>最内层</strong>：应用容器来自 OCI 镜像。Substrate 的 <code>internal/ocispec</code> 把 <code>ActorTemplate.containers</code> 转换成运行时中立的 OCI spec，再由 gVisor 或 microVM 路径适配。</li>
+</ul>
+<p>最后再将这两种 sandbox 与普通容器的对比</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Docker / runc</th>
+<th>gVisor</th>
+<th>Kata + Cloud Hypervisor</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>隔离边界</td>
+<td>namespace、cgroup、capability、seccomp</td>
+<td>用户态内核 Sentry</td>
+<td>硬件虚拟化 + guest 内核</td>
+</tr>
+<tr>
+<td>应用系统调用</td>
+<td>直接进入宿主内核</td>
+<td>由 Sentry 处理</td>
+<td>进入 guest 内核</td>
+</tr>
+<tr>
+<td>是否需要 KVM</td>
+<td>否</td>
+<td>可选；也可不用 KVM</td>
+<td>通常需要 <code>/dev/kvm</code></td>
+</tr>
+<tr>
+<td>启动和密度</td>
+<td>最快、密度最高</td>
+<td>较快，密度较高</td>
+<td>较慢，开销较大</td>
+</tr>
+<tr>
+<td>兼容性</td>
+<td>完整 Linux 系统调用</td>
+<td>大部分 Linux 应用可运行，少数系统调用可能不支持</td>
+<td>接近完整 Linux，取决于 guest 内核</td>
+</tr>
+<tr>
+<td>隔离强度</td>
+<td>容器级</td>
+<td>比普通容器强，但不是硬件 VM</td>
+<td>接近虚拟机</td>
+</tr>
+<tr>
+<td>快照/恢复</td>
+<td>通常依赖额外机制，如 CRIU</td>
+<td>原生 checkpoint/restore</td>
+<td>VM 快照 + 内存按需加载</td>
+</tr>
+<tr>
+<td>Substrate 用途</td>
+<td>只用于启动 worker Pod 等基础设施</td>
+<td><code>gvisor</code> sandbox class</td>
+<td><code>microvm</code> sandbox class</td>
+</tr>
+</tbody>
+</table>
+<p>这张表也解释了 Substrate 为什么提供两种 sandbox class：</p>
+<ul>
+<li>gVisor 更轻，适合追求密度和较低开销的场景，同时比普通容器提供更强的隔离。</li>
+<li>microVM 提供接近虚拟机的边界，适合对隔离要求更高，或需要 guest 内核行为的工作负载。</li>
+</ul>
+<p>两者都以 OCI 镜像和容器配置为输入，因此上层 <code>ActorTemplate</code>、镜像构建和路由体验保持一致；变化的是 sandbox 内部的隔离实现和快照格式。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>容器技术可以分成几个层次来理解：</p>
+<ul>
+<li><strong>Linux 容器隔离机制</strong>：namespace、cgroup、capability、seccomp 等，是容器的基础。</li>
+<li><strong>Docker</strong>：一套镜像构建、分发和容器运行的工具链，包含 CLI、dockerd、containerd、shim、runc 和 BuildKit 等组件。</li>
+<li><strong>OCI</strong>：把镜像格式、运行时接口和 registry API 标准化，让镜像可以跨运行时使用。</li>
+<li><strong>Kubernetes</strong>：通过 CRI 调用容器运行时，管理 Pod、调度和集群资源；它不再依赖 Docker Engine，但继续使用 OCI 镜像。</li>
+<li><strong>gVisor</strong>：用用户态内核增强容器隔离，<code>runsc</code> 是它的 OCI runtime。</li>
+<li><strong>Kata Containers + Cloud Hypervisor</strong>：用轻量 VM 提供接近虚拟机的隔离，<code>kata-agent</code> 在 guest 内管理容器。</li>
+</ul>
+<p>Substrate 把这几层组合起来：Kubernetes 负责最外层的 worker Pod，OCI 镜像提供应用的文件系统和配置，gVisor 或 microVM 则在 worker Pod 内提供真正的 actor 隔离边界。理解了 Docker、OCI 和 CRI 各自的位置，再看 <code>ActorTemplate.containers</code>、<code>runsc</code> 和 <code>kata-agent</code>，就不会把它们混成同一层的东西了。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/Go/" rel="tag"># Go</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item"></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/12/go-substrate-01/" rel="next" title="Substrate 学习 01：快速入门">
+      Substrate 学习 01：快速入门 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%8E%E9%9A%94%E7%A6%BB%E4%B8%80%E4%B8%AA%E8%BF%9B%E7%A8%8B%E8%AF%B4%E8%B5%B7"><span class="nav-number">1.</span> <span class="nav-text"> 从“隔离一个进程”说起</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#docker-%E5%88%B0%E5%BA%95%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-number">2.</span> <span class="nav-text"> Docker 到底是什么</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#docker-%E7%9A%84%E6%9C%8D%E5%8A%A1%E7%BB%84%E4%BB%B6"><span class="nav-number">2.1.</span> <span class="nav-text"> Docker 的服务组件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#docker-run-%E5%8F%91%E7%94%9F%E4%BA%86%E4%BB%80%E4%B9%88"><span class="nav-number">2.2.</span> <span class="nav-text"> docker run 发生了什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%95%9C%E5%83%8F-%E5%B1%82-%E7%BD%91%E7%BB%9C%E5%92%8C%E5%8D%B7"><span class="nav-number">2.3.</span> <span class="nav-text"> 镜像、层、网络和卷</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#oci%E6%8A%8A%E5%AE%B9%E5%99%A8%E6%A0%BC%E5%BC%8F%E6%A0%87%E5%87%86%E5%8C%96"><span class="nav-number">3.</span> <span class="nav-text"> OCI：把容器格式标准化</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#oci-%E9%95%9C%E5%83%8F"><span class="nav-number">3.1.</span> <span class="nav-text"> OCI 镜像</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#oci-runtime"><span class="nav-number">3.2.</span> <span class="nav-text"> OCI runtime</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#docker-%E4%B8%8E-oci-%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="nav-number">3.3.</span> <span class="nav-text"> Docker 与 OCI 的关系</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#kubernetes-%E5%A6%82%E4%BD%95%E4%BD%BF%E7%94%A8%E5%AE%B9%E5%99%A8"><span class="nav-number">4.</span> <span class="nav-text"> Kubernetes 如何使用容器</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#pod-%E4%B8%8E%E5%AE%B9%E5%99%A8"><span class="nav-number">4.1.</span> <span class="nav-text"> Pod 与容器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#cri-%E8%B0%83%E7%94%A8%E9%93%BE"><span class="nav-number">4.2.</span> <span class="nav-text"> CRI 调用链</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88-kubernetes-%E4%B8%8D%E5%86%8D%E4%BE%9D%E8%B5%96-docker-engine"><span class="nav-number">4.3.</span> <span class="nav-text"> 为什么 Kubernetes 不再依赖 Docker Engine</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#runtimeclass"><span class="nav-number">4.4.</span> <span class="nav-text"> RuntimeClass</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#gvisor%E7%94%A8%E6%88%B7%E6%80%81%E5%86%85%E6%A0%B8"><span class="nav-number">5.</span> <span class="nav-text"> gVisor：用户态内核</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#sentry-gofer-%E5%92%8C-netstack"><span class="nav-number">5.1.</span> <span class="nav-text"> Sentry、gofer 和 netstack</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#gvisor-%E4%B8%8E%E5%AE%B9%E5%99%A8"><span class="nav-number">5.2.</span> <span class="nav-text"> gVisor 与容器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#substrate-%E4%B8%AD%E7%9A%84-gvisor"><span class="nav-number">5.3.</span> <span class="nav-text"> Substrate 中的 gVisor</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#kata-containers%E6%AF%8F%E4%B8%AA-sandbox-%E4%B8%80%E5%8F%B0%E8%BD%BB%E9%87%8F-vm"><span class="nav-number">6.</span> <span class="nav-text"> Kata Containers：每个 sandbox 一台轻量 VM</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#kata-%E7%9A%84%E7%BB%84%E4%BB%B6"><span class="nav-number">6.1.</span> <span class="nav-text"> Kata 的组件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#substrate-%E4%B8%AD%E7%9A%84-microvm"><span class="nav-number">6.2.</span> <span class="nav-text"> Substrate 中的 microVM</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%B9%E5%99%A8%E7%94%9F%E6%80%81%E7%9A%84%E7%BB%84%E4%BB%B6%E5%88%86%E5%B1%82"><span class="nav-number">7.</span> <span class="nav-text"> 容器生态的组件分层</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9E%E5%88%B0-substrate%E4%B8%89%E5%B1%82%E5%AE%B9%E5%99%A8%E6%A0%88"><span class="nav-number">8.</span> <span class="nav-text"> 回到 Substrate：三层容器栈</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">9.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">329</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
