@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="这篇文章从整体架构的角度理解 Substrate：它由哪些组件构成、这些组件分别运行在哪里，以及它们如何协作把“大量大部分时间空闲的 actor”映射到“少量预先启动的 worker”上。 本文以 Substrate v1.1.0-rc.2 的代码和文档为基准。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Substrate 学习 03：实现架构与核心组件">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-03/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="这篇文章从整体架构的角度理解 Substrate：它由哪些组件构成、这些组件分别运行在哪里，以及它们如何协作把“大量大部分时间空闲的 actor”映射到“少量预先启动的 worker”上。 本文以 Substrate v1.1.0-rc.2 的代码和文档为基准。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T04:12:32.000Z">
+<meta property="article:modified_time" content="2026-12-14T04:15:00.578Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="Go">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-03/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Substrate 学习 03：实现架构与核心组件 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-03/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Substrate 学习 03：实现架构与核心组件
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-14 12:12:32" itemprop="dateCreated datePublished" datetime="2026-12-14T12:12:32+08:00">2026-12-14</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/Go/" itemprop="url" rel="index"><span itemprop="name">Go</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>这篇文章从整体架构的角度理解 Substrate：它由哪些组件构成、这些组件分别运行在哪里，以及它们如何协作把“大量大部分时间空闲的 actor”映射到“少量预先启动的 worker”上。</p>
+<p>本文以 <strong>Substrate v1.1.0-rc.2</strong> 的代码和文档为基准。</p>
+<span id="more"></span>
+<h2 id="一张图看全景"><a class="markdownIt-Anchor" href="#一张图看全景"></a> 一张图看全景</h2>
+<p>Substrate 不是一个单体进程，而是分布在 Kubernetes 集群中的一组组件。可以先从控制路径和请求路径两个角度观察它。控制路径描述各组件如何被创建、调谐和驱动：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line">  kubectl ate / SDK                 kubectl apply</span><br><span class="line">           |                                 |</span><br><span class="line">           v                                 v</span><br><span class="line">+---------------------+        +----------------------------+</span><br><span class="line">| ate-api-server      |        | Kubernetes API Server      |</span><br><span class="line">| (Deployment)        |        | WorkerPool / SandboxConfig |</span><br><span class="line">| gRPC / scheduler /  |        | 等 CRD                     |</span><br><span class="line">| workflow / authn    |        +-------------+--------------+</span><br><span class="line">+----+------------+---+                      |</span><br><span class="line">     |            |                          | watch</span><br><span class="line">     |            |                          v</span><br><span class="line">     |            |               +----------------------+</span><br><span class="line">     |            |               | atecontroller        |</span><br><span class="line">     |            |               | (Deployment)         |</span><br><span class="line">     |            |               +----------+-----------+</span><br><span class="line">     |            |                          | 创建</span><br><span class="line">     |            v                          v</span><br><span class="line">     |       +----------+          +--------------------+</span><br><span class="line">     |       |PostgreSQL|          | Deployment         |</span><br><span class="line">     |       +----------+          | NetworkPolicy      |</span><br><span class="line">     |                             +---------+----------+</span><br><span class="line">     |                                       | 管理</span><br><span class="line">     |                                       v</span><br><span class="line">     |                             +--------------------+</span><br><span class="line">     |                             | worker Pod         |</span><br><span class="line">     |                             | ateworker-*        |</span><br><span class="line">     |                             | sandbox A / B      |</span><br><span class="line">     |                             +---------+----------+</span><br><span class="line">     |             Restore /                 ^</span><br><span class="line">     |             Checkpoint                | gRPC</span><br><span class="line">     |                                       |</span><br><span class="line">     +-----&gt; atelet (DaemonSet) -------------+</span><br></pre></td></tr></table></figure>
+<p>请求路径描述一次调用如何经过网络组件到达 actor，横切组件则为整条链路提供支撑：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">请求路径：</span><br><span class="line"></span><br><span class="line"> 入口：客户端 --HTTP--&gt; atenet-router --ext_proc--&gt; ate-api-server</span><br><span class="line">                          | CONNECT over mTLS（8443）</span><br><span class="line">                          v</span><br><span class="line">                        atunnel（worker Pod）--&gt; 应用容器（:80）</span><br><span class="line"></span><br><span class="line"> 出口：应用容器 --nftables 重定向--&gt; atunnel --CONNECT over mTLS--&gt; atenet-egress</span><br><span class="line">                                                                 | EgressPolicy 检查</span><br><span class="line">                                                                 v</span><br><span class="line">                                                              上游服务</span><br><span class="line"></span><br><span class="line"> atenet-egress 可按 EgressPolicy 调用 credential-provider 注入凭证。</span><br><span class="line"></span><br><span class="line">横切组件（不直接位于请求路径上）：</span><br><span class="line"></span><br><span class="line"> podcertcontroller      ate-idp-server       objectstore-plugin      OTel + Prometheus</span><br><span class="line"> 签发 mTLS 证书         发布 actor JWT       快照与 sandbox 资产     指标 / 日志 / 追踪</span><br></pre></td></tr></table></figure>
+<p>把这些组件按职责归类：</p>
+<ul>
+<li><strong>控制面</strong>：<code>ate-api-server</code> 管理 actor 的状态、调度和生命周期，状态保存在 PostgreSQL。</li>
+<li><strong>Kubernetes 基础设施面</strong>：部署者用 <code>kubectl apply</code> 创建 <code>WorkerPool</code>、<code>SandboxConfig</code> 等 CRD，它们保存在 Kubernetes API Server 中；<code>atecontroller</code> 监听这些对象，转换成 Deployment 和 NetworkPolicy，再把创建出来的 worker Pod 注册为控制面的 Worker。</li>
+<li><strong>节点执行面</strong>：<code>atelet</code> 运行在每个节点上，收到恢复或暂停请求后，操作本节点的 worker Pod；worker Pod 内的 <code>ateworker</code> 再调用 gVisor 或 microVM 运行时。</li>
+<li><strong>网络面</strong>：<code>atenet-router</code> 接收入口请求并触发 actor 恢复；<code>atunnel</code> 把请求送进 worker；<code>atenet-egress</code> 处理出口策略。</li>
+<li><strong>横切能力</strong>：<code>podcertcontroller</code>、<code>ate-idp-server</code> 提供身份，<code>objectstore-plugin</code> 提供快照存储，OpenTelemetry 和 Prometheus 提供可观测性。</li>
+</ul>
+<p>控制路径上的两条入口对应两种操作方式：</p>
+<ul>
+<li>actor 和 <code>ActorTemplate</code> 通过 <code>kubectl ate</code> 或 SDK 走 Substrate 自己的 gRPC API，由 <code>ate-api-server</code> 做认证和授权；</li>
+<li><code>WorkerPool</code>、<code>SandboxConfig</code> 这类基础设施配置则通过 <code>kubectl apply</code> 交给 Kubernetes API，由 <code>atecontroller</code> 调谐。这样平台团队可以继续用 Kubernetes 的 RBAC、审计和准入策略管理基础设施，而高频变化的 actor 状态不会压到 Kubernetes API Server 上。</li>
+</ul>
+<p>这套划分背后的核心取舍是：<strong>高频、低延迟的 actor 生命周期由 Substrate 自己管理，低频的基础设施创建交给 Kubernetes</strong>。Kubernetes 擅长创建 Pod、挂载卷和做节点调度，但不适合每秒处理大量离散资源的写入；Substrate 的控制面则专门为 actor 的暂停、恢复和路由而设计。</p>
+<h2 id="仓库目录代码如何分工"><a class="markdownIt-Anchor" href="#仓库目录代码如何分工"></a> 仓库目录：代码如何分工</h2>
+<p>仓库顶层目录不复杂，但每个目录都有明确的边界：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">substrate/</span><br><span class="line">├── api/          # 公开 API：protobuf 和 CRD 类型</span><br><span class="line">├── cmd/          # 每个子目录对应一个可执行文件</span><br><span class="line">├── internal/     # 模块内部共享的 Go 包</span><br><span class="line">├── pkg/          # 有意暴露给外部导入的 Go 包</span><br><span class="line">├── docs/         # 设计文档、开发指南和用户指南</span><br><span class="line">├── hack/         # 开发、CI、集群管理脚本</span><br><span class="line">├── manifests/    # 部署 Substrate 的 Kubernetes YAML</span><br><span class="line">├── demos/        # 示例应用</span><br><span class="line">├── benchmarking/ # 压测工具和负载</span><br><span class="line">├── tools/        # 独立的 Go 工具，通常用 go run 执行</span><br><span class="line">└── bin/          # 固定版本的工具二进制，例如 protoc</span><br></pre></td></tr></table></figure>
+<p>先看 <code>api/</code>。这里放的是组件之间和外部调用者之间的契约：</p>
+<table>
+<thead>
+<tr>
+<th>目录</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>api/ateapi/v1</code></td>
+<td>控制面 gRPC API，定义 Actor、ActorTemplate、Atespace、EgressPolicy 等资源</td>
+</tr>
+<tr>
+<td><code>api/infra/k8s/ate/v1</code></td>
+<td>Kubernetes CRD 类型，API 组为 <code>ate.dev</code>，包括 <code>WorkerPool</code>、<code>SandboxConfig</code></td>
+</tr>
+<tr>
+<td><code>api/objectstore/v1</code></td>
+<td>快照对象存储插件 API</td>
+</tr>
+<tr>
+<td><code>api/credprovider/v1</code></td>
+<td>凭证提供插件 API</td>
+</tr>
+</tbody>
+</table>
+<p>再来看 <code>cmd/</code>。每个子目录编译成一个二进制，<code>main.go</code> 只做参数解析、依赖装配和信号处理，真正的实现放在各自的 <code>internal/</code> 下。按职责可以分成几组：</p>
+<table>
+<thead>
+<tr>
+<th>二进制</th>
+<th>角色</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ateapi</code></td>
+<td>控制面 API 服务，即部署中的 <code>ate-api-server</code></td>
+</tr>
+<tr>
+<td><code>atecontroller</code></td>
+<td>Kubernetes 控制器，调谐 <code>WorkerPool</code> 并同步 worker Pod</td>
+</tr>
+<tr>
+<td><code>atelet</code></td>
+<td>节点守护进程，以 DaemonSet 运行</td>
+</tr>
+<tr>
+<td><code>ateworker-gvisor</code></td>
+<td>worker Pod 内运行 gVisor sandbox 的入口</td>
+</tr>
+<tr>
+<td><code>ateworker-microvm</code></td>
+<td>worker Pod 内运行 Kata + Cloud Hypervisor microVM 的入口</td>
+</tr>
+<tr>
+<td><code>atenet</code></td>
+<td>网络组件，包含 <code>router</code> 和 <code>egress</code> 两个子命令</td>
+</tr>
+<tr>
+<td><code>objectstore-plugin</code></td>
+<td>对象存储插件 sidecar，支持 GCS 和 S3</td>
+</tr>
+<tr>
+<td><code>podcertcontroller</code></td>
+<td>基于 Kubernetes 证书 API 签发 Pod 证书</td>
+</tr>
+<tr>
+<td><code>ate-idp-server</code></td>
+<td>发布 actor JWT 的 OIDC discovery 和 JWKS</td>
+</tr>
+<tr>
+<td><code>credential-provider</code></td>
+<td>凭证提供插件，仓库内提供 <code>kubernetes-secrets</code> 实现</td>
+</tr>
+<tr>
+<td><code>kubectl-ate</code></td>
+<td><code>kubectl</code> 插件，调用控制面 gRPC API</td>
+</tr>
+<tr>
+<td><code>ate-setup</code></td>
+<td>安装和卸载 Substrate 的 Go 安装器</td>
+</tr>
+<tr>
+<td><code>benchmarking</code></td>
+<td>压测入口，不是运行时组件</td>
+</tr>
+<tr>
+<td><code>dataplane</code></td>
+<td>Envoy 数据面镜像及其扩展代码，例如 Rust 编写的出口策略模块</td>
+</tr>
+</tbody>
+</table>
+<p><code>internal/</code> 和 <code>pkg/</code> 的区分也值得注意：</p>
+<ul>
+<li><code>internal/</code> 是模块内部共享代码，Go 工具链禁止模块外的代码导入。绝大多数实现细节都在这里。</li>
+<li><code>pkg/</code> 只放准备长期对外承诺兼容性的公共 Go API。项目对新增 <code>pkg/</code> 很谨慎，避免过早背上兼容性包袱。</li>
+<li><code>cmd/&lt;binary&gt;/internal/</code> 只属于一个二进制；两个以上二进制共享的包才上移到顶层 <code>internal/</code>。</li>
+</ul>
+<p><code>manifests/</code> 则回答“这些二进制怎么部署”。核心安装清单包括：</p>
+<ul>
+<li>Deployment：<code>ate-api-server</code>、<code>ate-controller</code>、<code>ate-idp-server</code>、<code>atenet-router</code>、<code>atenet-egress</code>、<code>pod-certificate-controller</code>。</li>
+<li>DaemonSet：<code>atelet</code>。</li>
+<li>StatefulSet：<code>postgres</code>。</li>
+<li>本地 Kind 环境还会部署 Prometheus、OpenTelemetry Collector 和 RustFS，后者是兼容 S3 的本地对象存储。</li>
+</ul>
+<h2 id="资源模型kubernetes-对象与数据库记录"><a class="markdownIt-Anchor" href="#资源模型kubernetes-对象与数据库记录"></a> 资源模型：Kubernetes 对象与数据库记录</h2>
+<p>理解 Substrate 架构，关键不是记住所有二进制，而是先看清哪些东西由 Kubernetes 管，哪些东西由 Substrate 管。</p>
+<p>Substrate 的资源可以分成两大部分：Kubernetes 中的基础设施资源，以及 PostgreSQL 中的动态实例状态。Kubernetes 这一侧按来源又可以分成三类。</p>
+<p><strong>用户声明的配置对象</strong>，变化频率低，通过 <code>kubectl apply</code> 管理：</p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>类型</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>WorkerPool</code></td>
+<td>Kubernetes CRD</td>
+<td>描述需要多少 worker、使用哪种 sandbox 类型、worker 的资源配置和调度约束</td>
+</tr>
+<tr>
+<td><code>SandboxConfig</code></td>
+<td>Kubernetes CRD</td>
+<td>描述某个 sandbox class（<code>gvisor</code> 或 <code>microvm</code>）可用的运行时版本和资产</td>
+</tr>
+</tbody>
+</table>
+<p><strong><code>atecontroller</code> 生成的对象</strong>，由控制器根据上面的配置创建，用户通常不直接修改：</p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>类型</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Deployment</code></td>
+<td>Kubernetes 原生对象</td>
+<td>根据 <code>WorkerPool</code> 创建，负责拉起 worker Pod</td>
+</tr>
+<tr>
+<td><code>NetworkPolicy</code></td>
+<td>Kubernetes 原生对象</td>
+<td>为 WorkerPool 和系统组件提供默认拒绝的网络边界</td>
+</tr>
+</tbody>
+</table>
+<p><strong>实际运行的工作负载</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>类型</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>worker Pod</td>
+<td>Kubernetes 原生对象</td>
+<td>真正承载 actor sandbox 的 Pod，worker 容器运行 <code>ateworker-*</code></td>
+</tr>
+</tbody>
+</table>
+<p>另一部分是<strong>动态实例状态</strong>，变化频率高，写在 PostgreSQL 中：</p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ActorTemplate</code></td>
+<td>actor 的不可变定义，包含应用容器、资源、快照配置、卷和 worker 选择器</td>
+</tr>
+<tr>
+<td><code>Actor</code></td>
+<td>一个具体的 actor 实例，记录状态、所在 worker、当前快照等信息</td>
+</tr>
+<tr>
+<td><code>Worker</code></td>
+<td>控制面对一个 worker Pod 的记录，包含地址、容量、状态和已分配的 actor</td>
+</tr>
+<tr>
+<td><code>ActorAssignment</code></td>
+<td>Worker 和 Actor 之间的分配关系</td>
+</tr>
+<tr>
+<td><code>Atespace</code></td>
+<td>组织 actor、模板和授权策略的命名空间</td>
+</tr>
+<tr>
+<td><code>EgressPolicy</code></td>
+<td>actor 的出口访问规则</td>
+</tr>
+</tbody>
+</table>
+<p>这些资源之间的关系可以简化为：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">ActorTemplate（PostgreSQL 记录）</span><br><span class="line">    │ workerSelector</span><br><span class="line">    ▼</span><br><span class="line">WorkerPool（K8s CRD）──创建──&gt; Deployment ──管理──&gt; worker Pod</span><br><span class="line">    │ sandboxClasses                              │</span><br><span class="line">    ▼                                             │ 映射为</span><br><span class="line">SandboxConfig（K8s CRD）                          ▼</span><br><span class="line">                                              Worker 记录（PostgreSQL）</span><br><span class="line">                                                  │</span><br><span class="line">                                                  │ ActorAssignment</span><br><span class="line">                                                  ▼</span><br><span class="line">                                                Actor（PostgreSQL）</span><br></pre></td></tr></table></figure>
+<p>这里有两个容易混淆的点：</p>
+<ul>
+<li><code>ActorTemplate</code> <strong>不是</strong> Kubernetes 对象，它通过 Substrate 自己的 gRPC API 创建和查询，按 Substrate 的 API 语义管理，也由 Substrate 自己做认证和授权。</li>
+<li><code>Worker</code> <strong>不是</strong> Kubernetes Node，也不是 worker Pod 本身。它是控制面对某个 worker Pod 的登记记录；Pod 由 Deployment 创建，Worker 记录由控制器同步，二者一一对应但生命周期所有者不同。</li>
+</ul>
+<p>这种“双轨制”是为了同时拿到两边的优势：基础设施交给 Kubernetes，获得成熟的 RBAC、审计和网络策略；actor 状态交给 Substrate 自己的控制面，由 PostgreSQL 承载低延迟、高并发的读写，避免把每秒大量的 actor 状态变化压到 Kubernetes API Server 上。</p>
+<h2 id="核心组件及依赖关系"><a class="markdownIt-Anchor" href="#核心组件及依赖关系"></a> 核心组件及依赖关系</h2>
+<h3 id="ate-api-server控制面"><a class="markdownIt-Anchor" href="#ate-api-server控制面"></a> ate-api-server：控制面</h3>
+<p><code>ate-api-server</code> 是整个系统的入口和大脑。对外，它提供 gRPC API；对内，它负责调度、工作流和状态存储。主要职责包括：</p>
+<ul>
+<li><strong>状态存储</strong>：把 Actor、ActorTemplate、Worker 和分配关系写入 PostgreSQL。授权数据也使用同一个 PostgreSQL 实例。</li>
+<li><strong>调度</strong>：当 actor 需要恢复时，从对应 WorkerPool 中选择一个有容量、状态健康的 worker。</li>
+<li><strong>工作流引擎</strong>：把一次恢复拆成拿锁、选 worker、拉取快照、调用 <code>atelet</code> 恢复、更新状态等多个步骤；暂停则反过来执行检查点、上传和释放。</li>
+<li><strong>认证</strong>：接受 SPIFFE mTLS 证书或受信任 OIDC 提供方签发的 JWT。<a target="_blank" rel="noopener" href="https://spiffe.io/">SPIFFE</a> 是一套工作负载身份标准：它给每个工作负载分配一个 <code>spiffe://</code> 开头的身份 ID，并用短期 X.509 证书（SVID）在 mTLS 握手中证明这个身份；OIDC 则用于外部调用者，用提供方签发的 JWT 标识用户或服务。</li>
+<li><strong>授权</strong>：每个 RPC 都通过内嵌的 <a target="_blank" rel="noopener" href="https://openfga.dev/">OpenFGA</a> 模型检查，授权范围按 atespace 划分。OpenFGA 是一个 Zanzibar 风格的关系型授权（ReBAC）引擎：它把权限描述成“某主体对某对象有什么关系”的元组，检查时再沿关系图判断该主体能否执行某个操作。Substrate 把 OpenFGA 内嵌在 <code>ate-api-server</code> 中，授权数据与 actor 状态共用同一个 PostgreSQL。</li>
+<li><strong>对象存储控制</strong>：Pod 内运行 <code>ControlProvider</code> sidecar，负责复制和删除整个快照。主进程本身不直接访问对象存储。</li>
+</ul>
+<p>它和 <code>atelet</code> 之间也是 gRPC。控制面把“在哪个 worker Pod 上恢复哪个 actor”的请求发给该 Pod 所在节点的 <code>atelet</code>，由 <code>atelet</code> 完成实际的文件和运行时操作。</p>
+<h3 id="atecontrollerkubernetes-控制器"><a class="markdownIt-Anchor" href="#atecontrollerkubernetes-控制器"></a> atecontroller：Kubernetes 控制器</h3>
+<p><code>atecontroller</code> 是 Kubernetes 和 Substrate 之间的适配层。它监听 <code>WorkerPool</code>，并为每个池创建和管理对应的 Deployment 和 NetworkPolicy。worker Pod 创建出来之后，控制器还会把 Pod 同步成控制面的 Worker 记录，让调度器知道有哪些可用的执行容量。</p>
+<p>它不参与每次 actor 恢复的实时路径。actor 的调度和恢复由 <code>ate-api-server</code> 和 <code>atelet</code> 完成，<code>atecontroller</code> 只负责“池子”这一层的基础设施收敛。这样的分工使得 Pod 创建这种秒级操作和 actor 恢复这种毫秒级操作互不阻塞。</p>
+<h3 id="atelet节点执行面"><a class="markdownIt-Anchor" href="#atelet节点执行面"></a> atelet：节点执行面</h3>
+<p><code>atelet</code> 以 DaemonSet 运行在每个节点上，是节点上的总协调者。它做几件事：</p>
+<ul>
+<li>发现本节点的 worker Pod，作为节点执行面的入口。</li>
+<li>接收 <code>ate-api-server</code> 的恢复和暂停请求，调用 worker Pod 内的 <code>ateworker</code>。</li>
+<li>管理 actor 在节点上的目录：恢复前写入快照文件，暂停后保存检查点，删除 actor 时清理目录。</li>
+<li>通过 <code>NodeProvider</code> sidecar 从对象存储下载快照、上传快照；通过 <code>AssetProvider</code> 下载 sandbox 运行时资产。</li>
+<li>维护节点本地的 sandbox 资产缓存，并用硬链接复用相同版本的运行时文件。</li>
+<li>在本地保留最近一次快照，使同一节点上的再次恢复不必访问远端对象存储。</li>
+</ul>
+<p><code>atelet</code> 有意不直接接触对象存储凭证。它把快照搬运交给 sidecar；sidecar 校验下载内容的 sha256 后再复制进缓存，<code>atelet</code> 自己再校验一次。这减少了节点守护进程持有的敏感权限。</p>
+<h3 id="ateworkerworker-pod-里的执行器"><a class="markdownIt-Anchor" href="#ateworkerworker-pod-里的执行器"></a> ateworker：worker Pod 里的执行器</h3>
+<p>worker Pod 是一个标准的 Kubernetes Pod，特殊之处在于它的 worker 容器运行的是 <code>ateworker-gvisor</code> 或 <code>ateworker-microvm</code>。这个进程在 Pod 内按需创建每个 actor 的 sandbox：</p>
+<ul>
+<li><strong>gVisor 路径</strong>：<code>ateworker-gvisor</code> 调用 <code>runsc</code> 创建容器。每个 actor sandbox 有自己的 Sentry，同一 actor 的多个应用容器共享这个 Sentry。暂停和恢复使用 gVisor 原生的 checkpoint/restore。</li>
+<li><strong>microVM 路径</strong>：<code>ateworker-microvm</code> 启动 Kata Containers guest，VMM 是 Cloud Hypervisor。guest 内的 <code>kata-agent</code> 负责启动应用容器；暂停和恢复捕获 VM 的内存快照，并用 <code>userfaultfd</code> 按需加载内存。</li>
+<li><strong>atunnel</strong>：由 <code>ateworker</code> 托管，负责把入口流量转发到 actor，也负责把 actor 的出口流量送到出口网关。</li>
+</ul>
+<p>这里要区分两个层次：worker 容器是<strong>基础设施</strong>，运行 Substrate 自己的 <code>ateworker</code>；应用容器是<strong>负载</strong>，来自 <code>ActorTemplate.containers</code>，运行在 actor 的 sandbox 内。一个 worker Pod 可以承载多个 actor sandbox，但同一个 Pod 只有一个 worker 容器。</p>
+<h3 id="atenet入口路由与出口策略"><a class="markdownIt-Anchor" href="#atenet入口路由与出口策略"></a> atenet：入口路由与出口策略</h3>
+<p>网络组件解决两个问题：请求如何找到 actor，以及 actor 如何安全地访问外部。</p>
+<p>这里的“找到”不是指 actor 有一个固定的 Kubernetes Service 地址。actor 可能处于暂停状态，也可能在不同时间落在不同 worker 上；调用方把请求发给 <code>atenet-router</code>，由路由器恢复 actor、解析它当前所在的 worker，再把请求送进对应的 sandbox。actor 内的应用容器可以和普通服务一样监听端口，所以对外表现像一个服务，但寻址和路由由 Substrate 的入口路径完成，而不是 Kubernetes Service。</p>
+<p>入口路径如下：</p>
+<ol>
+<li>调用方把请求发给 <code>atenet-router</code>，用 <code>ate-target-actor: &lt;atespace&gt;/&lt;actor&gt;</code> 指定目标 actor。<code>Host</code> 仍然是应用自己的 authority，不用于选择 actor。</li>
+<li><code>atenet-router</code> 中的 Envoy 通过 <code>ext_proc</code> 扩展调用 <code>ate-api-server</code>，请求恢复该 actor。</li>
+<li>actor 恢复完成后，路由器拿到 worker 地址，向 worker 的 <code>atunnel</code> 建立一条 mTLS 保护的 HTTP <code>CONNECT</code> 隧道：双方先通过双向 TLS 认证身份，再发送 <code>CONNECT</code> 请求建立隧道。默认端口是 8443。</li>
+<li><code>atunnel</code> 把请求转发到 actor 的应用端口。普通请求默认送到 80 端口，因此应用需要监听 80 才能收到这类请求；使用其他端口的方式见下一段。</li>
+<li>响应沿原路返回。</li>
+</ol>
+<p>如果客户端需要访问 actor 的非默认端口，可以使用专门的 CONNECT 监听器（默认 8444），在 authority 中写出目标端口。路由器仍然会把隧道内的每个请求重新送进入口路径，因此 actor 在隧道存活期间换了 worker，后续请求也能重新路由。</p>
+<p>出口路径则是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">actor 进程</span><br><span class="line">  └── nftables 重定向</span><br><span class="line">        └── atunnel</span><br><span class="line">              └── CONNECT over mTLS 到 atenet-egress</span><br><span class="line">                    └── 按 EgressPolicy 检查目标</span><br><span class="line">                          └── 可选的凭证注入</span><br><span class="line">                                └── 上游服务</span><br></pre></td></tr></table></figure>
+<p><code>atenet-egress</code> 是出口策略执行点（PEP）。它校验 <code>atunnel</code> 提供的 actor 身份证书，确认 actor 仍然存在且处于 <code>RESUMING</code> 或 <code>RUNNING</code>，再根据 <code>EgressPolicy</code> 决定放行、拒绝或注入凭证。DNS 查询也受策略约束：不在允许列表中的域名会得到 <code>NXDOMAIN</code>。默认情况下，集群内的 Pod 和 actor 之间是默认拒绝的，需要显式策略才能通信。</p>
+<h3 id="atunnelworker-内的流量出入口"><a class="markdownIt-Anchor" href="#atunnelworker-内的流量出入口"></a> atunnel：worker 内的流量出入口</h3>
+<p><code>atunnel</code> 不是 sidecar，也不是独立进程。它由 <code>ateworker</code> 托管，作为同一个进程内的网络组件运行；一个 worker Pod 只有一份，同时服务该 Pod 上的所有 actor sandbox。入口路径里的 <code>CONNECT</code> 隧道和出口路径里的重定向流量，最终都由它承接：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">atenet-router</span><br><span class="line">  │ 8443：CONNECT over mTLS（默认）；443：HTTPS（--upstream-connect=false）</span><br><span class="line">  ▼</span><br><span class="line">atunnel（worker Pod 内，由 ateworker 托管，所有 actor 共用）</span><br><span class="line">  ├── 入口</span><br><span class="line">  │     ├── 校验 router 的 SPIFFE 身份</span><br><span class="line">  │     ├── 按 ate-target-actor 选择 activation</span><br><span class="line">  │     └── 经 sandbox 网络会话转发 ──&gt; 应用容器（:80）</span><br><span class="line">  ├── 出口</span><br><span class="line">  │     ├── 15001（每个 sandbox 的网关命名空间，nftables 重定向）</span><br><span class="line">  │     │     └── CONNECT over mTLS ──&gt; atenet-egress ──&gt; 上游服务</span><br><span class="line">  │     └── DNS relay（:53）── 允许 ──&gt; 上游解析器</span><br><span class="line">  │                          └ 拒绝 ──&gt; NXDOMAIN</span><br><span class="line">  └── 身份</span><br><span class="line">        ├── 入口：worker Pod 证书</span><br><span class="line">        └── 出口：actor 证书（经 atelet 续签）</span><br></pre></td></tr></table></figure>
+<p>它在三个位置监听：</p>
+<ul>
+<li><code>:8443</code>：入口的 mTLS <code>CONNECT</code> 监听器，接收 <code>atenet-router</code> 建立的隧道，也是默认路径。</li>
+<li><code>:443</code>：入口 HTTPS 监听器。路由器设置 <code>--upstream-connect=false</code> 时，会直接向这里发请求，而不是先建 <code>CONNECT</code>。</li>
+<li><code>15001</code>：出口的透明拦截端口，监听在每个 sandbox 的网关命名空间中。nftables 把出站 TCP 重定向到这里，并保留原始目标地址。</li>
+</ul>
+<p>入口方向上的处理顺序是：</p>
+<ul>
+<li><strong>校验身份</strong>：<code>atunnel</code> 先校验客户端证书中的 SPIFFE 身份，默认只允许 <code>atenet-router</code>。</li>
+<li><strong>选择 actor</strong>：按请求携带的 <code>ate-target-actor</code> 找到目标 actor。每个活跃 actor 在 <code>atunnel</code> 内有一条独立的 activation，记录该 actor 的网络会话和反向代理。</li>
+<li><strong>进入 sandbox</strong>：请求通过这条会话进入 actor 的 sandbox，到达应用容器的端口。<code>gRPC</code> 按 HTTP/2 明文（h2c）转发，其他流量按 HTTP/1.1 转发。</li>
+<li><strong>清理路由头</strong>：转发前删除 <code>ate-target-actor</code> 和 <code>X-Ate-Target-Port</code>，应用看到的是自己的 <code>Host</code> 和普通请求头。</li>
+<li><strong>选择端口</strong>：目标端口默认是 80，也可以通过 <code>X-Ate-Target-Port</code> 在单条请求上指定其他端口。</li>
+</ul>
+<p>如果 <code>atunnel</code> 已经不认识这个 actor——例如 actor 被暂停，或者恢复后落到了别的 worker——它不会把请求发给错误的 sandbox，而是返回 421，并带上 <code>X-Ate-Assignment-Stale</code> 响应头。<code>atenet-router</code> 看到这个信号后会重新向 <code>ate-api-server</code> 解析分配关系。</p>
+<p>sandbox 不能直接连接外部网络。Substrate 给每个 sandbox 一条只通向 <code>atunnel</code> 的私有链路：sandbox 侧的地址是 <code>169.254.17.2</code>，链路另一端是固定网关 <code>169.254.17.1</code>（IPv6 为 <code>fd00:169:254::1</code>）。这个网关既不是 Kubernetes 的网关，也不是 NAT，sandbox 的出站流量都必须先经过它。</p>
+<p>出站流量按类型分成两条路径：</p>
+<ul>
+<li><strong>DNS</strong>
+<ul>
+<li>Substrate 生成的 <code>/etc/resolv.conf</code> 把 nameserver 固定写成这个网关地址，因此查询不会直接发给集群 DNS，而是先到网关 53 端口上的 <code>atunnel</code> DNS relay。</li>
+<li>relay 检查域名和记录类型：被 <code>EgressPolicy</code> 拒绝的返回 <code>NXDOMAIN</code>，允许的查询才由 relay 从 worker Pod 的网络转发给上游解析器。</li>
+</ul>
+</li>
+<li><strong>TCP</strong>
+<ul>
+<li>应用照常向目标地址发起连接，但连接会在 sandbox 出网时被 nftables 截获，重定向到 <code>atunnel</code> 的 15001 端口；原始目标地址会被保留下来。</li>
+<li><code>atunnel</code> 取出原始目标，以 actor 身份向 <code>atenet-egress</code> 建立 mTLS <code>CONNECT</code>。</li>
+<li><code>atenet-egress</code> 校验身份、执行 <code>EgressPolicy</code>，通过后才连接真正的上游。</li>
+<li>发往网关地址本身的流量不做重定向，所以 DNS 查询能直接到达 relay。</li>
+</ul>
+</li>
+</ul>
+<p>网关在 sandbox 中的位置取决于运行时：gVisor 用一对 veth 把 runtime 命名空间和独立的网关命名空间连起来；microVM 用 tap，网关与 VM 在同一命名空间。<code>atunnel</code> 的 DNS relay、出口监听器和 nftables 规则都位于网关这一侧：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><span class="line">gVisor 路径</span><br><span class="line">┌────────────────────────────────┐</span><br><span class="line">│ 应用容器（:80）                │  runtime netns</span><br><span class="line">│ eth0 169.254.17.2              │</span><br><span class="line">└──────────────┬─────────────────┘</span><br><span class="line">               │ veth 对</span><br><span class="line">┌──────────────┴─────────────────┐</span><br><span class="line">│ 169.254.17.1                   │  gateway netns</span><br><span class="line">│ atunnel                        │</span><br><span class="line">│  ├─ DNS relay  :53             │</span><br><span class="line">│  ├─ egress    :15001           │</span><br><span class="line">│  └─ nftables 截获出站 TCP      │</span><br><span class="line">└──────────────┬─────────────────┘</span><br><span class="line">               │ mTLS CONNECT</span><br><span class="line">               ▼</span><br><span class="line">         atenet-egress ──&gt; 上游服务</span><br><span class="line"></span><br><span class="line">microVM 路径</span><br><span class="line">┌────────────────────────────────┐</span><br><span class="line">│ 应用容器（:80）                │  microVM guest</span><br><span class="line">│ eth0 169.254.17.2              │</span><br><span class="line">└──────────────┬─────────────────┘</span><br><span class="line">               │ virtio-net / tap</span><br><span class="line">┌──────────────┴─────────────────┐</span><br><span class="line">│ tap 169.254.17.1               │</span><br><span class="line">│ atunnel（与 tap 同一命名空间） │</span><br><span class="line">│  ├─ DNS relay  :53             │</span><br><span class="line">│  ├─ egress    :15001           │</span><br><span class="line">│  └─ nftables 截获出站 TCP      │</span><br><span class="line">└──────────────┬─────────────────┘</span><br><span class="line">               │ mTLS CONNECT</span><br><span class="line">               ▼</span><br><span class="line">         atenet-egress ──&gt; 上游服务</span><br></pre></td></tr></table></figure>
+<p>入口方向沿同一条链路反向：<code>atunnel</code> 从网关侧拨入 sandbox 的 <code>169.254.17.2</code>，默认连接应用容器的 80 端口。</p>
+<p><code>atunnel</code> 自身持有的证书来自 <code>podcertcontroller</code> 签发的 worker Pod 证书，用于入口的 TLS 服务；出口方向则以 actor 的身份连接 <code>atenet-egress</code>，actor 证书由 <code>atunnel</code> 在后台按有效期通过节点上的 <code>atelet</code> 续签，不长期保存在 sandbox 中。入口监听器的证书和信任包在每条新连接上重新加载，因此 CA 轮换不需要重启 worker Pod。</p>
+<p>gVisor 和 microVM 两种 worker 共用同一套 <code>atunnel</code> 代码。上面的 veth 和 tap 由各自的 worker 在创建 sandbox 时建立，<code>atunnel</code> 只按 actor 选择对应的网络会话并转发。</p>
+<h3 id="身份与凭证组件"><a class="markdownIt-Anchor" href="#身份与凭证组件"></a> 身份与凭证组件</h3>
+<p>Substrate 的零信任模型不只依赖网络策略，还依赖工作负载身份：</p>
+<ul>
+<li><strong><code>podcertcontroller</code></strong>：基于 Kubernetes 证书 API 为 Pod 签发短期证书，并提供信任包。它管理的签发者覆盖 Pod 身份、服务 DNS 和 PostgreSQL 等场景。</li>
+<li><strong><code>ate-idp-server</code></strong>：发布 actor JWT 的 OIDC discovery 文档和 JWKS，让外部依赖方可以验证 actor 身份。</li>
+<li><strong><code>credential-provider</code></strong>：作为独立组件为出口网关提供凭证查找和注入，仓库内实现是 <code>kubernetes-secrets</code>。凭证不会进入 actor sandbox。</li>
+<li><strong>SPIFFE/OIDC</strong>：控制面调用者用 SPIFFE mTLS 或 OIDC JWT 认证；actor 用短期证书和 JWT 标识身份。系统组件还有专门的授权角色，例如 <code>controller</code>、<code>ingress_router</code>、<code>egress_gateway</code> 和 <code>api_server_sidecar</code>。</li>
+</ul>
+<p>这也解释了为什么 actor 的 sandbox 里不应出现长期云凭证：真正需要访问外部服务时，由出口网关在受控边界上完成认证和凭证替换。</p>
+<h3 id="组件之间的调用关系"><a class="markdownIt-Anchor" href="#组件之间的调用关系"></a> 组件之间的调用关系</h3>
+<p>把核心组件的依赖和调用方向集中起来，可以得到下面这张表：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>主要依赖</th>
+<th>与谁交互</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ate-api-server</code></td>
+<td>PostgreSQL、OpenFGA、Kubernetes API、<code>ControlProvider</code> sidecar</td>
+<td>接受 <code>kubectl-ate</code>、路由器、控制器和出口网关的调用；向 <code>atelet</code> 发起恢复/暂停</td>
+</tr>
+<tr>
+<td><code>atecontroller</code></td>
+<td>Kubernetes API、<code>ate-api-server</code> 的 Worker 服务</td>
+<td>监听 <code>WorkerPool</code>，创建 Deployment 和 NetworkPolicy；把 worker Pod 注册为 Worker</td>
+</tr>
+<tr>
+<td><code>atelet</code></td>
+<td>Kubernetes API、<code>NodeProvider</code>/<code>AssetProvider</code> sidecar、<code>ateworker</code></td>
+<td>接受 <code>ate-api-server</code> 的请求；调用本节点 worker Pod 内的 <code>ateworker</code></td>
+</tr>
+<tr>
+<td><code>ateworker-*</code></td>
+<td><code>runsc</code> 或 Kata + Cloud Hypervisor、<code>atunnel</code></td>
+<td>接受 <code>atelet</code> 的恢复/检查点请求；在 Pod 内创建和销毁 actor sandbox</td>
+</tr>
+<tr>
+<td><code>atenet-router</code></td>
+<td>Envoy、<code>ate-api-server</code></td>
+<td>接受客户端请求；调用 <code>ate-api-server</code> 唤醒 actor；向 <code>atunnel</code> 建隧道</td>
+</tr>
+<tr>
+<td><code>atenet-egress</code></td>
+<td><code>ate-api-server</code>、凭证提供插件</td>
+<td>接受 <code>atunnel</code> 的出口隧道；校验 actor 身份并执行出口策略</td>
+</tr>
+<tr>
+<td><code>podcertcontroller</code></td>
+<td>Kubernetes 证书 API</td>
+<td>为 Pod 和系统组件签发短期证书，供 mTLS 使用</td>
+</tr>
+<tr>
+<td><code>ate-idp-server</code></td>
+<td>actor JWT authority pool</td>
+<td>对外发布 OIDC discovery 和 JWKS</td>
+</tr>
+<tr>
+<td><code>objectstore-plugin</code></td>
+<td>GCS 或 S3</td>
+<td>为 <code>atelet</code> 和 <code>ate-api-server</code> 搬运快照与 sandbox 资产</td>
+</tr>
+</tbody>
+</table>
+<h3 id="快照存储组件"><a class="markdownIt-Anchor" href="#快照存储组件"></a> 快照存储组件</h3>
+<p>快照是 Substrate 能够暂停 actor 的前提：先写快照，再销毁 sandbox，它占用的内存和 CPU 才能让给同一 worker 上的其他 actor。<code>objectstore-plugin</code> 以 sidecar 形式运行，按位置分三种角色：</p>
+<ul>
+<li><code>NodeProvider</code>：跟 <code>atelet</code> 一起运行，按文件上传和下载快照。</li>
+<li><code>AssetProvider</code>：同样跟 <code>atelet</code> 一起运行，下载 sandbox 运行时资产。</li>
+<li><code>ControlProvider</code>：跟 <code>ate-api-server</code> 一起运行，复制和删除完整快照。</li>
+</ul>
+<p>内置插件支持 GCS 和 S3，通过 <code>ATE_STORAGE_BACKEND</code> 选择。本地 Kind 环境使用 RustFS 模拟 S3。快照本身分三个层次：</p>
+<ul>
+<li><code>VOLUMES</code>：<code>durableDir</code> 卷的内容。</li>
+<li><code>ROOTFS</code>：应用容器可写根文件系统的 overlay。</li>
+<li><code>MEMORY</code>：进程内存、根文件系统和卷；它是包含前两者的完整运行状态。</li>
+</ul>
+<p><code>ActorTemplate</code> 首次恢复时使用从模板生成的 golden snapshot；之后的恢复使用 actor 自己的最新快照。暂停后，节点会保留一份本地快照，下一次在同一节点恢复时优先使用它；超过保留时间后，本地文件被清理，耐久副本仍在对象存储中。</p>
+<h2 id="把一次恢复串起来"><a class="markdownIt-Anchor" href="#把一次恢复串起来"></a> 把一次恢复串起来</h2>
+<p>把上面的组件放进一次真实的请求路径，可以得到下面的顺序：</p>
+<ol>
+<li>客户端请求 <code>atenet-router</code>，指定 <code>ate-target-actor</code>。</li>
+<li>Envoy 的 <code>ext_proc</code> 调用 <code>ate-api-server</code> 的 <code>ResumeActor</code>。</li>
+<li><code>ate-api-server</code> 检查调用者身份和授权，确认 actor 当前是 <code>SUSPENDED</code>。</li>
+<li>调度器从 <code>WorkerPool</code> 对应的 Worker 记录中选择一个有容量的 worker，并建立 <code>ActorAssignment</code>。</li>
+<li><code>ate-api-server</code> 向该 worker 所在节点的 <code>atelet</code> 发起恢复请求。</li>
+<li><code>atelet</code> 通过对象存储 sidecar 准备快照，把文件放进节点上的 actor 目录。</li>
+<li><code>atelet</code> 调用 worker Pod 内的 <code>ateworker</code>，<code>ateworker</code> 恢复 gVisor sandbox 或 microVM。</li>
+<li>actor 状态变为 <code>RUNNING</code>，<code>ate-api-server</code> 把 worker 地址返回给路由器。</li>
+<li>路由器向该 worker 的 <code>atunnel</code> 建立 mTLS 保护的 <code>CONNECT</code> 隧道，转发原始请求。</li>
+<li>actor 处理请求，响应沿隧道返回客户端。</li>
+</ol>
+<p>对应的状态机是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">CreateActor        ResumeActor            restore 完成</span><br><span class="line">SUSPENDED ─────────&gt; RESUMING ─────────&gt; RUNNING</span><br><span class="line">    ^                                      │</span><br><span class="line">    │            SuspendActor              │</span><br><span class="line">    └──────────── SUSPENDING &lt;─────────────┘</span><br></pre></td></tr></table></figure>
+<p>暂停时，<code>atelet</code> 通过 <code>ateworker</code> 生成检查点，然后销毁 sandbox、把它占用的内存和 CPU 让出来，再把快照交给对象存储。默认的异步暂停会在本地检查点写完后立即返回，后台上传耐久副本；同步暂停则等上传完成后再返回。前者延迟更低，但如果节点在上传完成前故障，可能丢失最新状态。</p>
+<h2 id="核心第三方组件与服务"><a class="markdownIt-Anchor" href="#核心第三方组件与服务"></a> 核心第三方组件与服务</h2>
+<p>Substrate 自己实现的是 actor 生命周期、调度、路由和快照编排；底层大量依赖成熟组件。按在系统中的位置，可以整理成下表：</p>
+<table>
+<thead>
+<tr>
+<th>第三方组件</th>
+<th>在 Substrate 中的位置</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://kubernetes.io/">Kubernetes</a>（1.36+）</td>
+<td>基础设施面</td>
+<td>提供 Pod、Deployment、DaemonSet、CRD、NetworkPolicy、证书 API 等基础能力</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://www.postgresql.org/">PostgreSQL</a></td>
+<td>控制面</td>
+<td>保存 Actor、ActorTemplate、Worker、授权策略等状态，也是 OpenFGA 的存储后端</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://gvisor.dev/">gVisor</a></td>
+<td>默认 sandbox</td>
+<td>通过 <code>runsc</code> 提供用户态内核隔离和 checkpoint/restore</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://katacontainers.io/">Kata Containers</a> + <a target="_blank" rel="noopener" href="https://www.cloudhypervisor.org/">Cloud Hypervisor</a></td>
+<td>microVM sandbox</td>
+<td>提供轻量虚拟机隔离、VM 快照和按需内存加载；容器 rootfs 通过 virtio-fs 共享</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://www.envoyproxy.io/">Envoy</a></td>
+<td>默认网络数据面</td>
+<td><code>atenet-router</code> 和 <code>atenet-egress</code> 的代理、<code>ext_proc</code> 扩展、CONNECT 隧道</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://agentgateway.dev/">agentgateway</a></td>
+<td>可选网络数据面</td>
+<td>安装时可以选择替代 Envoy 的入口/出口数据面实现</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://openfga.dev/">OpenFGA</a></td>
+<td>控制面授权</td>
+<td>内嵌在 <code>ate-api-server</code> 中，按 atespace 执行关系型授权检查</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://spiffe.io/">SPIFFE</a>（go-spiffe）</td>
+<td>身份</td>
+<td>为 Pod 和系统组件提供可验证的工作负载身份，支撑 mTLS</td>
+</tr>
+<tr>
+<td>OIDC / JWT</td>
+<td>身份</td>
+<td>外部调用者认证，以及 actor JWT 的签发与发现</td>
+</tr>
+<tr>
+<td>GCS / S3</td>
+<td>快照存储</td>
+<td>保存 actor 快照和 sandbox 资产；本地 Kind 使用 <a target="_blank" rel="noopener" href="https://rustfs.com/">RustFS</a></td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://opentelemetry.io/">OpenTelemetry</a> + <a target="_blank" rel="noopener" href="https://prometheus.io/">Prometheus</a></td>
+<td>可观测性</td>
+<td>指标、日志、追踪和生命周期事件</td>
+</tr>
+<tr>
+<td><a target="_blank" rel="noopener" href="https://kind.sigs.k8s.io/">Kind</a> + <a target="_blank" rel="noopener" href="https://ko.build/">ko</a></td>
+<td>开发与构建</td>
+<td>本地 Kubernetes 集群和从源码构建镜像</td>
+</tr>
+</tbody>
+</table>
+<p>其中真正构成“运行时骨架”的是前五项：Kubernetes 负责容量和 Pod，PostgreSQL 负责状态，gVisor/Kata 负责隔离和快照，Envoy 负责把请求送到正确的 actor。其余组件更多是安全、存储和运维方面的支撑。</p>
+<p>如果从仓库依赖的角度看，还能看到这些实现选择：</p>
+<ul>
+<li><code>controller-runtime</code> 和 <code>client-go</code> 负责 Kubernetes 控制器与 API 访问。</li>
+<li><code>pgx</code>、<code>goose</code> 和 <code>Squirrel</code> 负责 PostgreSQL 连接、迁移和查询构造。</li>
+<li><code>go-control-plane</code> 用于生成 Envoy 配置；<code>cmd/dataplane/envoy</code> 中还有一个用 Rust 编写的出口策略动态模块。</li>
+<li><code>go-spiffe</code> 处理 SPIFFE 身份，<code>Tink</code> 和本地 JWT authority 处理密钥与签名。</li>
+<li><code>nftables</code>、<code>netlink</code> 和 <code>ttrpc</code> 支撑节点网络与 sandbox 通信。</li>
+<li><code>go-containerregistry</code> 处理 OCI 镜像，<code>CEL</code> 用于生成 GCS 凭证交换中的授权条件。</li>
+</ul>
+<h2 id="几个关键设计取舍"><a class="markdownIt-Anchor" href="#几个关键设计取舍"></a> 几个关键设计取舍</h2>
+<p><strong>为什么不让 Kubernetes 直接管理每个 actor？</strong><br />
+因为 actor 的数量可能达到百万级，而且状态变化频繁。Kubernetes 的强项是异步调谐长期存在的基础设施对象；把每个 actor 都做成 Pod 或 CRD，会把 API Server 和 etcd 推到不适合的工作负载上。Substrate 只让 Kubernetes 管理 worker Pod 这种低频资源，actor 本身放在 PostgreSQL 中。</p>
+<p><strong>为什么要预先启动 worker？</strong><br />
+创建一个 Pod 需要调度、拉镜像、启动容器，延迟通常在秒级；而 actor 的恢复目标是百毫秒级。预先启动的 worker 相当于“热容量”，恢复时只需要把快照写进已有 Pod 并启动 sandbox，绕开了 Kubernetes 调度链路。</p>
+<p><strong>为什么要抽象 sandbox class？</strong><br />
+gVisor 和 microVM 的隔离强度、启动开销、快照方式和资源模型不同。Substrate 用 <code>WorkerPool</code> 和 <code>SandboxConfig</code> 把选择权交给部署者，同时让上层 API 保持一致的 actor 生命周期。对 actor 来说，暂停、恢复、路由和快照的语义不变；变化的是 sandbox 内部由 Sentry 还是 guest 内核提供隔离。</p>
+<p><strong>代价是什么？</strong><br />
+快照会带来数据引力：actor 越多、快照越大，对象存储和网络越重要。本地缓存能降低恢复延迟，但缓存是临时的，节点故障后仍然要回到远端存储。异步暂停降低了请求延迟，却引入了“本地已暂停、远端尚未耐久”的窗口。内存快照还要求恢复端提供兼容的 sandbox 运行时，因此升级运行时需要关注版本偏斜。Substrate 提供的是生命周期原语，空闲判定和暂停时机仍由上层系统决定。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>从仓库结构看，Substrate 的代码围绕三条主线组织：</p>
+<ul>
+<li><code>api/</code> 定义契约，<code>cmd/</code> 提供二进制，<code>internal/</code> 放实现，<code>manifests/</code> 负责部署。</li>
+<li><code>ate-api-server</code>、<code>atecontroller</code>、<code>atelet</code> 和 <code>ateworker</code> 把控制面、Kubernetes 基础设施面和节点执行面连接起来。</li>
+<li><code>atenet-router</code>、<code>atunnel</code> 和 <code>atenet-egress</code> 把请求路由、actor 唤醒和出口策略串成一条数据路径。</li>
+</ul>
+<p>从运行时看，它把 Kubernetes 当作容量和隔离的外壳，把 actor 的状态、调度和快照放在自己的控制面里，再用 gVisor 或 microVM 提供真正的安全边界。理解这条分界线，再去读<a target="_blank" rel="noopener" href="https://github.com/agent-substrate/substrate/blob/v1.1.0-rc.2/docs/concepts/architecture.md">架构文档</a>、<a target="_blank" rel="noopener" href="https://github.com/agent-substrate/substrate/blob/v1.1.0-rc.2/docs/dev/code-layout.md">代码布局说明</a>、<a target="_blank" rel="noopener" href="https://github.com/agent-substrate/substrate/tree/v1.1.0-rc.2/cmd/ateapi"><code>cmd/ateapi</code></a> 和 <a target="_blank" rel="noopener" href="https://github.com/agent-substrate/substrate/tree/v1.1.0-rc.2/manifests/ate-install"><code>manifests/ate-install</code></a>，会比较容易把各个组件放回正确的位置。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/Go/" rel="tag"># Go</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item"></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/12/go-substrate-02/" rel="next" title="Substrate 学习 02：容器技术概览">
+      Substrate 学习 02：容器技术概览 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E5%BC%A0%E5%9B%BE%E7%9C%8B%E5%85%A8%E6%99%AF"><span class="nav-number">1.</span> <span class="nav-text"> 一张图看全景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%93%E5%BA%93%E7%9B%AE%E5%BD%95%E4%BB%A3%E7%A0%81%E5%A6%82%E4%BD%95%E5%88%86%E5%B7%A5"><span class="nav-number">2.</span> <span class="nav-text"> 仓库目录：代码如何分工</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%B5%84%E6%BA%90%E6%A8%A1%E5%9E%8Bkubernetes-%E5%AF%B9%E8%B1%A1%E4%B8%8E%E6%95%B0%E6%8D%AE%E5%BA%93%E8%AE%B0%E5%BD%95"><span class="nav-number">3.</span> <span class="nav-text"> 资源模型：Kubernetes 对象与数据库记录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E7%BB%84%E4%BB%B6%E5%8F%8A%E4%BE%9D%E8%B5%96%E5%85%B3%E7%B3%BB"><span class="nav-number">4.</span> <span class="nav-text"> 核心组件及依赖关系</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#ate-api-server%E6%8E%A7%E5%88%B6%E9%9D%A2"><span class="nav-number">4.1.</span> <span class="nav-text"> ate-api-server：控制面</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#atecontrollerkubernetes-%E6%8E%A7%E5%88%B6%E5%99%A8"><span class="nav-number">4.2.</span> <span class="nav-text"> atecontroller：Kubernetes 控制器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#atelet%E8%8A%82%E7%82%B9%E6%89%A7%E8%A1%8C%E9%9D%A2"><span class="nav-number">4.3.</span> <span class="nav-text"> atelet：节点执行面</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#ateworkerworker-pod-%E9%87%8C%E7%9A%84%E6%89%A7%E8%A1%8C%E5%99%A8"><span class="nav-number">4.4.</span> <span class="nav-text"> ateworker：worker Pod 里的执行器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#atenet%E5%85%A5%E5%8F%A3%E8%B7%AF%E7%94%B1%E4%B8%8E%E5%87%BA%E5%8F%A3%E7%AD%96%E7%95%A5"><span class="nav-number">4.5.</span> <span class="nav-text"> atenet：入口路由与出口策略</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#atunnelworker-%E5%86%85%E7%9A%84%E6%B5%81%E9%87%8F%E5%87%BA%E5%85%A5%E5%8F%A3"><span class="nav-number">4.6.</span> <span class="nav-text"> atunnel：worker 内的流量出入口</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BA%AB%E4%BB%BD%E4%B8%8E%E5%87%AD%E8%AF%81%E7%BB%84%E4%BB%B6"><span class="nav-number">4.7.</span> <span class="nav-text"> 身份与凭证组件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BB%84%E4%BB%B6%E4%B9%8B%E9%97%B4%E7%9A%84%E8%B0%83%E7%94%A8%E5%85%B3%E7%B3%BB"><span class="nav-number">4.8.</span> <span class="nav-text"> 组件之间的调用关系</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%BF%AB%E7%85%A7%E5%AD%98%E5%82%A8%E7%BB%84%E4%BB%B6"><span class="nav-number">4.9.</span> <span class="nav-text"> 快照存储组件</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8A%8A%E4%B8%80%E6%AC%A1%E6%81%A2%E5%A4%8D%E4%B8%B2%E8%B5%B7%E6%9D%A5"><span class="nav-number">5.</span> <span class="nav-text"> 把一次恢复串起来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%A0%B8%E5%BF%83%E7%AC%AC%E4%B8%89%E6%96%B9%E7%BB%84%E4%BB%B6%E4%B8%8E%E6%9C%8D%E5%8A%A1"><span class="nav-number">6.</span> <span class="nav-text"> 核心第三方组件与服务</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%87%A0%E4%B8%AA%E5%85%B3%E9%94%AE%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D"><span class="nav-number">7.</span> <span class="nav-text"> 几个关键设计取舍</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">8.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">330</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
