@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=2">
+<meta name="theme-color" content="#222">
+<meta name="generator" content="Hexo 6.2.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="/fuchencong.github.io/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/fuchencong.github.io/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/fuchencong.github.io/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/fuchencong.github.io/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/fuchencong.github.io/css/main.css">
+
+
+<link rel="stylesheet" href="/fuchencong.github.io/lib/font-awesome/css/all.min.css">
+
+<script id="hexo-configurations">
+    var NexT = window.NexT || {};
+    var CONFIG = {"hostname":"fuchencong.github.io","root":"/fuchencong.github.io/","scheme":"Muse","version":"7.8.0","exturl":false,"sidebar":{"position":"right","display":"post","padding":18,"offset":12,"onmobile":false},"copycode":{"enable":false,"show_result":false,"style":null},"back2top":{"enable":true,"sidebar":false,"scrollpercent":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"fancybox":false,"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"algolia":{"hits":{"per_page":10},"labels":{"input_placeholder":"Search for Posts","hits_empty":"We didn't find any results for the search: ${query}","hits_stats":"${hits} results found in ${time} ms"}},"localsearch":{"enable":false,"trigger":"auto","top_n_per_article":1,"unescape":false,"preload":false},"motion":{"enable":true,"async":false,"transition":{"post_block":"fadeIn","post_header":"slideDownIn","post_body":"slideDownIn","coll_header":"slideLeftIn","sidebar":"slideUpIn"}},"path":"search.xml"};
+  </script>
+
+  <meta name="description" content="一个 actor 暂停之后，它内存里的进程、容器写过的文件、挂载的目录都去了哪里？下次请求到来时，Substrate 又怎样把这些状态恢复到一台可能完全不同的机器上？这是 Substrate 存储系统要回答的问题。恢复 actor 时，状态最好就在当前节点上，不必每次都从远端拉取；但状态又必须有一份持久的副本，任何节点都能读到，不能因为原节点故障就丢失。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Substrate 学习 04：Sandbox 的存储设计">
+<meta property="og:url" content="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-04/index.html">
+<meta property="og:site_name" content="fuchencong">
+<meta property="og:description" content="一个 actor 暂停之后，它内存里的进程、容器写过的文件、挂载的目录都去了哪里？下次请求到来时，Substrate 又怎样把这些状态恢复到一台可能完全不同的机器上？这是 Substrate 存储系统要回答的问题。恢复 actor 时，状态最好就在当前节点上，不必每次都从远端拉取；但状态又必须有一份持久的副本，任何节点都能读到，不能因为原节点故障就丢失。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T04:12:32.000Z">
+<meta property="article:modified_time" content="2026-12-15T07:13:19.800Z">
+<meta property="article:author" content="fuchencong">
+<meta property="article:tag" content="Go">
+<meta name="twitter:card" content="summary">
+
+<link rel="canonical" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-04/">
+
+
+<script id="page-configurations">
+  // https://hexo.io/docs/variables.html
+  CONFIG.page = {
+    sidebar: "",
+    isHome : false,
+    isPost : true,
+    lang   : 'zh-CN'
+  };
+</script>
+
+  <title>Substrate 学习 04：Sandbox 的存储设计 | fuchencong</title>
+  
+
+
+
+
+
+
+  <noscript>
+  <style>
+  .use-motion .brand,
+  .use-motion .menu-item,
+  .sidebar-inner,
+  .use-motion .post-block,
+  .use-motion .pagination,
+  .use-motion .comments,
+  .use-motion .post-header,
+  .use-motion .post-body,
+  .use-motion .collection-header { opacity: initial; }
+
+  .use-motion .site-title,
+  .use-motion .site-subtitle {
+    opacity: initial;
+    top: initial;
+  }
+
+  .use-motion .logo-line-before i { left: initial; }
+  .use-motion .logo-line-after i { right: initial; }
+  </style>
+</noscript>
+
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage">
+  <div class="container use-motion">
+    <div class="headband"></div>
+
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏">
+      <span class="toggle-line toggle-line-first"></span>
+      <span class="toggle-line toggle-line-middle"></span>
+      <span class="toggle-line toggle-line-last"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/fuchencong.github.io/" class="brand" rel="start">
+      <span class="logo-line-before"><i></i></span>
+      <h1 class="site-title">fuchencong</h1>
+      <span class="logo-line-after"><i></i></span>
+    </a>
+      <p class="site-subtitle" itemprop="description">The way I am</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+
+<nav class="site-nav">
+  <ul id="menu" class="main-menu menu">
+        <li class="menu-item menu-item-home">
+
+    <a href="/fuchencong.github.io/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a>
+
+  </li>
+        <li class="menu-item menu-item-categories">
+
+    <a href="/fuchencong.github.io/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类</a>
+
+  </li>
+        <li class="menu-item menu-item-tags">
+
+    <a href="/fuchencong.github.io/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签</a>
+
+  </li>
+        <li class="menu-item menu-item-archives">
+
+    <a href="/fuchencong.github.io/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档</a>
+
+  </li>
+        <li class="menu-item menu-item-about">
+
+    <a href="/fuchencong.github.io/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a>
+
+  </li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+    </header>
+
+    
+  <div class="back-to-top">
+    <i class="fa fa-arrow-up"></i>
+    <span>0%</span>
+  </div>
+
+
+    <main class="main">
+      <div class="main-inner">
+        <div class="content-wrap">
+          
+
+          <div class="content post posts-expand">
+            
+
+    
+  
+  
+  <article itemscope itemtype="http://schema.org/Article" class="post-block" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://fuchencong.github.io/fuchencong.github.io/2026/12/14/go-substrate-04/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/fuchencong.github.io/images/logo.jpeg">
+      <meta itemprop="name" content="fuchencong">
+      <meta itemprop="description" content="Having dreams is what makes life tolerable.">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="fuchencong">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Substrate 学习 04：Sandbox 的存储设计
+        </h1>
+
+        <div class="post-meta">
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-calendar"></i>
+              </span>
+              <span class="post-meta-item-text">发表于</span>
+
+              <time title="创建时间：2026-12-14 12:12:32" itemprop="dateCreated datePublished" datetime="2026-12-14T12:12:32+08:00">2026-12-14</time>
+            </span>
+            <span class="post-meta-item">
+              <span class="post-meta-item-icon">
+                <i class="far fa-folder"></i>
+              </span>
+              <span class="post-meta-item-text">分类于</span>
+                <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+                  <a href="/fuchencong.github.io/categories/Go/" itemprop="url" rel="index"><span itemprop="name">Go</span></a>
+                </span>
+            </span>
+
+          
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+
+      
+        <p>一个 actor 暂停之后，它内存里的进程、容器写过的文件、挂载的目录都去了哪里？下次请求到来时，Substrate 又怎样把这些状态恢复到一台可能完全不同的机器上？这是 Substrate 存储系统要回答的问题。恢复 actor 时，状态最好就在当前节点上，不必每次都从远端拉取；但状态又必须有一份持久的副本，任何节点都能读到，不能因为原节点故障就丢失。</p>
+<span id="more"></span>
+<p>Substrate 用快照把这两件事连起来：挂起时把状态做成快照，恢复时优先用本地那份，本地没有再去对象存储取。本文以 <strong>Substrate v1.1.0-rc.2</strong> 的代码和文档为基准，先补齐理解这套设计所需的存储基础知识，再沿着 sandbox 的生命周期看它如何组织镜像、rootfs、卷、快照和缓存。这里讨论的是 sandbox 数据面的存储，不涉及 ate-api-server 背后的关系数据库。</p>
+<h2 id="存储基础"><a class="markdownIt-Anchor" href="#存储基础"></a> 存储基础</h2>
+<h3 id="块存储-文件存储与对象存储"><a class="markdownIt-Anchor" href="#块存储-文件存储与对象存储"></a> 块存储、文件存储与对象存储</h3>
+<p>存储系统通常按接口分成三类：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">块存储（Block）</th>
+<th style="text-align:left">文件存储（File）</th>
+<th style="text-align:left">对象存储（Object）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">基本单位</td>
+<td style="text-align:left">块（Block）</td>
+<td style="text-align:left">文件（File）</td>
+<td style="text-align:left">对象（Object）</td>
+</tr>
+<tr>
+<td style="text-align:left">访问接口</td>
+<td style="text-align:left">块设备接口</td>
+<td style="text-align:left">文件系统接口</td>
+<td style="text-align:left">HTTP API / SDK</td>
+</tr>
+<tr>
+<td style="text-align:left">数据组织</td>
+<td style="text-align:left">连续地址空间</td>
+<td style="text-align:left">目录树</td>
+<td style="text-align:left">Bucket + Key</td>
+</tr>
+<tr>
+<td style="text-align:left">访问方式</td>
+<td style="text-align:left">按块偏移读写</td>
+<td style="text-align:left">按文件路径读写</td>
+<td style="text-align:left">按对象 Key 读写</td>
+</tr>
+<tr>
+<td style="text-align:left">文件系统</td>
+<td style="text-align:left">需要自行创建</td>
+<td style="text-align:left">服务端提供</td>
+<td style="text-align:left">不需要</td>
+</tr>
+<tr>
+<td style="text-align:left">共享能力</td>
+<td style="text-align:left">通常单主机挂载</td>
+<td style="text-align:left">支持多主机共享</td>
+<td style="text-align:left">支持多客户端访问</td>
+</tr>
+<tr>
+<td style="text-align:left">典型协议</td>
+<td style="text-align:left">iSCSI、NVMe-oF</td>
+<td style="text-align:left">NFS、SMB</td>
+<td style="text-align:left">S3 API</td>
+</tr>
+<tr>
+<td style="text-align:left">典型场景</td>
+<td style="text-align:left">数据库、虚拟机磁盘</td>
+<td style="text-align:left">共享目录、团队文件</td>
+<td style="text-align:left">备份、日志、镜像、数据集</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>块存储</strong>：给主机或虚拟机一块固定大小的设备，文件系统建在设备之上。它提供随机读写，性能好，但一块设备通常只能挂给一台主机写。</li>
+<li><strong>文件存储</strong>：简单来说，就是把远程服务器上的一套文件系统，通过网络共享给其他主机使用。提供目录、文件和锁的语义，可以被多台主机共享，代价是元数据操作和网络往返更多。</li>
+<li><strong>对象存储</strong>：用 bucket 和 key 组织数据，通过 HTTP API 读写整个对象。它没有真正的目录，只有 key 的公共前缀；没有部分更新，一次写入就是一个完整的对象，修改等于用新对象覆盖；访问控制可以按前缀生效。它适合保存大块、写一次读多次的数据，不适合数据库那种频繁的小随机写。</li>
+</ul>
+<p>Substrate 在节点本地用文件系统承载运行中的 rootfs、卷和 checkpoint，在远端只用对象存储保存快照。对象存储的 <code>整体写入 + 前缀</code> 特性，正好被用来做快照的完整性判断和按租户隔离。</p>
+<h3 id="文件系统-inode-与页缓存"><a class="markdownIt-Anchor" href="#文件系统-inode-与页缓存"></a> 文件系统、inode 与页缓存</h3>
+<p>Linux 文件系统里，文件内容由 <strong>inode</strong> 描述：权限、大小、时间戳，以及数据块的位置。目录则是 <code>名字到 inode</code> 的映射。一个 inode 可以有多个名字，也就是多个<strong>硬链接</strong>；删除一个名字只减少引用计数，最后一个名字消失时才释放数据块。</p>
+<p>硬链接让同一份数据拥有多个路径：对同一个文件执行 <code>ln a b</code> 之后，<code>a</code> 和 <code>b</code> 指向同一个 inode，通过任意一个路径读写，看到的都是同一份内容，磁盘上也不会多存一份。Substrate 的 sandbox 资产缓存就用了这个技巧。<code>runsc</code>、microVM 内核这类运行时二进制在缓存目录里只下载一份；<strong>每个 actor 的 <code>sandbox-assets/</code> 目录里为它建一个硬链接。多个 actor 共用同一个运行时，各自的目录看起来都是完整文件，实际占用的磁盘空间却只有一份</strong>。</p>
+<p>文件读写还要经过<strong>页缓存</strong>（page cache）。读文件时，内核把数据从磁盘读进内存页；写文件时，写入先落在页缓存里，页被标记为 dirty，由内核在后台回写。这样做让重复读写很快，但也带来两个后果：</p>
+<ul>
+<li>文件 <code>写完</code> 不等于已经落盘。<code>fsync</code>/<code>fdatasync</code> 返回，或者系统正常关机，才能确信页缓存里的数据已经交给持久介质；后台回写可能更早发生，但那不是保证。</li>
+<li>页缓存会占用内存。被缓存的文件页在文件不再被读取后不会立刻消失，要等内核在内存紧张时回收；快照这类大文件会把节点内存占用推高。</li>
+</ul>
+<p>大文件还常涉及<strong>稀疏文件</strong>（sparse file）：文件逻辑上很大，但中间大段空洞没有分配磁盘块，读取时返回零。内存快照和磁盘镜像里经常有大量零页，支持稀疏写入可以显著减少实际占用的空间和传输量。</p>
+<h3 id="写时复制与-overlayfs"><a class="markdownIt-Anchor" href="#写时复制与-overlayfs"></a> 写时复制与 OverlayFS</h3>
+<p>容器运行时通常采用 <code>只读镜像层 + 容器可写层</code> 的方式构建容器根文件系统。镜像由多个只读层组成，可以被多个容器共享；每个容器启动时，运行时会在镜像层之上增加独立的可写层，容器看到的是合并后的统一文件系统。</p>
+<p>最常用的机制是 <strong>OverlayFS</strong>。当容器尝试修改只读镜像层中的文件时，OverlayFS 会先将文件复制到可写层（copy-up），再在副本上进行修改，从而保证原始镜像不变，也不会影响其他容器。以目录结构表示，这个合并视图如下：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">            merged</span><br><span class="line">        容器看到的视图</span><br><span class="line">              │</span><br><span class="line">    ┌─────────┴─────────┐</span><br><span class="line">    │                   │</span><br><span class="line">upperdir           lowerdir(s)</span><br><span class="line"> 可写层            一层或多层只读镜像</span><br></pre></td></tr></table></figure>
+<ul>
+<li><strong>读</strong>：先查 upperdir，没找到再依次查下层。</li>
+<li><strong>写</strong>：如果文件只存在于下层，先把整个文件复制到 upperdir，再在副本上修改。</li>
+<li><strong>删除</strong>：在 upperdir 放一个 whiteout 标记，让下层同名文件在合并视图里消失。</li>
+<li><strong>换镜像</strong>：下层可以整体替换，upperdir 不动，这就是容器升级基础镜像时保留自己修改的原理。</li>
+</ul>
+<p>容器删除后，upperdir 直接丢弃，只读镜像层继续被其他容器复用。容器运行期间，所有“这个容器自己的修改”都集中在 upperdir 里。</p>
+<h3 id="oci-镜像与容器-rootfs"><a class="markdownIt-Anchor" href="#oci-镜像与容器-rootfs"></a> OCI 镜像与容器 rootfs</h3>
+<p>OCI 镜像主要由三部分组成：</p>
+<ul>
+<li>Manifest（清单）：描述镜像的组成，记录配置文件（config）和各个文件系统层（layers）的摘要（digest），以及对应的媒体类型。</li>
+<li>Config（配置）：记录镜像的运行时配置信息，例如环境变量、启动命令、工作目录、用户和暴露端口等。</li>
+<li>Layers（镜像层）：由一个或多个文件系统变更层组成，通常以 tar 格式打包，并根据需要进行压缩。</li>
+</ul>
+<p>每个镜像层都通过内容摘要（digest）进行标识，相同内容的层可以复用，避免重复存储和传输。镜像拉取后，容器运行时会将各层解包到本地存储，再通过 OverlayFS 等联合文件系统将多个只读层合并，构建容器的根文件系统（rootfs）。容器启动后看到的 <code>/bin</code>、<code>/etc</code> 来自只读层，对它们的修改落在可写层。</p>
+<p>这也解释了容器快照为什么可以很小：只读镜像层不变，可以被所有容器共享；真正需要保存的是可写层，以及挂载进来的持久卷。如果还要做运行状态快照，才需要把内存和进程树也包含进来。</p>
+<h3 id="虚拟机的存储"><a class="markdownIt-Anchor" href="#虚拟机的存储"></a> 虚拟机的存储</h3>
+<p>虚拟机的存储视图和容器不同。容器直接落在宿主机的文件系统上；虚拟机则要先有一块“磁盘”。传统 VM 使用<strong>虚拟磁盘</strong>：VMM 在宿主机上准备一个镜像文件，再通过 <strong>virtio-blk</strong> 把它暴露给 guest。<strong>virtio-blk 是 virtio 标准里的块设备接口，guest 内核看到一块普通磁盘（例如 <code>/dev/vda</code>）</strong>，读写请求由 VMM 转成对宿主机镜像文件的操作，guest 再在这块磁盘上建自己的文件系统。镜像文件有两种常见格式：</p>
+<ul>
+<li><strong>raw</strong>：按字节原样保存整块磁盘，没有额外元数据，实现简单、访问直接；代价是逻辑容量多大通常就占多大，是否省空间取决于文件系统是否支持稀疏。</li>
+<li><strong>qcow2</strong>：QEMU 的写时复制格式，只给实际写过的数据块分配空间，还能用一个只读的 backing file 作为基础镜像；因此新建的磁盘文件很小，随着 guest 写入逐步增长。</li>
+</ul>
+<p>另一种方式是通过 <strong>virtio-fs</strong> 把宿主机目录共享给 guest。可以把它想成“虚拟机内部的 NFS”：<strong>guest 里挂载一个目录，真正的文件在宿主机上，每次读写都要向宿主机发请求</strong>。</p>
+<p>这条链路可以拆成几部分：</p>
+<ul>
+<li><strong>guest 侧</strong>：virtio-fs 驱动把应用的文件操作打包成 FUSE 请求。</li>
+<li><strong>传输</strong>：请求通过共享内存里的 virtio 队列送到宿主机，而不是网络。</li>
+<li><strong>宿主机侧</strong>：<code>virtiofsd</code> 进程执行请求，在真实目录上完成读写。</li>
+<li><strong>FUSE 的角色</strong>：这套请求格式来自 <strong>FUSE</strong>（Filesystem in Userspace）协议，原本用来让用户态进程实现文件系统；virtio-fs 复用了它，只是把“用户态服务进程”从 guest 挪到了宿主机。</li>
+</ul>
+<p>这样做不需要虚拟磁盘：数据始终是宿主机上的普通文件，guest 不用维护一份磁盘镜像；启用 DAX 时，guest 还可以直接映射宿主机的页缓存，省掉数据拷贝。保存快照时，虚拟磁盘里的数据要整块保存；通过 virtio-fs 暴露的宿主机目录，则只保存可写部分，只读的基础镜像不必重复保存。</p>
+<p>无论用虚拟磁盘还是 virtio-fs，VM 快照都要保存磁盘内容（或宿主机上的可写目录）、guest 内存和设备状态，三者齐全才能从暂停点继续运行。</p>
+<p>VM 快照的恢复还有一个性能问题：guest 内存可能很大，如果恢复时把所有内存页一次性读回，启动延迟和内存峰值都会很高。<strong>userfaultfd</strong> 提供了一种按需加载的办法：先把 guest 内存映射好，但不真正读入；guest 访问某一页时触发缺页，VMM 再从快照文件读这一页。恢复因此可以先返回，剩余内存随着访问逐步加载。</p>
+<h3 id="checkpoint-与-restore"><a class="markdownIt-Anchor" href="#checkpoint-与-restore"></a> checkpoint 与 restore</h3>
+<p><strong>checkpoint/restore</strong> 比 <code>给文件系统拍快照</code> 更进一步：它保存正在运行的进程树，包括寄存器、内存映射、打开的文件描述符和文件系统状态，之后在原机器或另一台机器上恢复执行。</p>
+<p>做 checkpoint 前必须让被保存的对象停下来，否则内存和文件系统可能处于不一致的中间状态。典型流程是：暂停进程或虚拟机，生成 checkpoint，再销毁原实例。恢复时重建运行时环境，读回 checkpoint，让进程从暂停点继续。</p>
+<p>gVisor 的 checkpoint 发生在用户态内核里。<code>runsc</code> 可以保存整个 Sentry 和其中的应用进程树；如果只想保存文件系统，也可以单独做文件系统 checkpoint，不包含进程内存。这两种能力正好对应 Substrate 的 <code>MEMORY</code> 和 <code>ROOTFS</code> 两档快照。</p>
+<h3 id="对象存储中的快照"><a class="markdownIt-Anchor" href="#对象存储中的快照"></a> 对象存储中的快照</h3>
+<p>一个快照往往不是单个文件，而是 manifest、内存镜像、根文件系统归档、卷归档等一组文件。对象存储没有目录，只能把每个文件作为一个对象，用带前缀的 key 组织在一起。</p>
+<p>由此形成几条常见做法：</p>
+<ul>
+<li><strong>manifest 最后写</strong>。先上传所有数据对象，最后上传 manifest；读取方看到 manifest 才认为快照完整。上传中断只会留下无人引用的数据对象，按前缀清理即可。</li>
+<li><strong>完整性校验</strong>。有些实现会为每个对象记录长度和 sha256，下载后重新计算；也可以把校验交给存储后端。</li>
+<li><strong>压缩与稀疏</strong>。文本和归档用 zstd 等算法压缩；内存镜像中的零页用稀疏文件或跳过空洞的方式处理。</li>
+<li><strong>按前缀授权</strong>。对象存储的 IAM 可以限制到 key 前缀。把 atespace、actor 的 UID 放进路径，就能给某个 actor 单独发临时凭证，节点不需要持有整个 bucket 的长期权限。</li>
+</ul>
+<p>这些做法在后面的 Substrate 实现里都能找到对应物。</p>
+<h2 id="substrate-的存储全景"><a class="markdownIt-Anchor" href="#substrate-的存储全景"></a> Substrate 的存储全景</h2>
+<p>Substrate 把存储分成三类数据，分别对应不同的生命周期和访问频率：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">数据</th>
+<th style="text-align:left">内容</th>
+<th style="text-align:left">生命周期</th>
+<th style="text-align:left">主要位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">镜像层</td>
+<td style="text-align:left">OCI 镜像的只读文件系统层</td>
+<td style="text-align:left">集群级复用，内容不变</td>
+<td style="text-align:left">节点本地 <code>image-cache/</code></td>
+</tr>
+<tr>
+<td style="text-align:left">sandbox 资产</td>
+<td style="text-align:left"><code>runsc</code>、microVM 内核、VMM 等运行时二进制</td>
+<td style="text-align:left">跟随 <code>SandboxConfig</code> 版本</td>
+<td style="text-align:left">节点本地内容寻址缓存</td>
+</tr>
+<tr>
+<td style="text-align:left">快照</td>
+<td style="text-align:left">rootfs 可写层、durableDir 卷、进程或 VM 内存</td>
+<td style="text-align:left">每个 actor 保留最新一份，tag 另存</td>
+<td style="text-align:left">节点暂存 + 对象存储</td>
+</tr>
+</tbody>
+</table>
+<p>前两类是“供给”：它们只读、可共享、可以在节点上重新下载。第三类是“状态”：它属于某个 actor，必须持久化，并且要能在另一台节点上恢复。</p>
+<p>快照的对象存储访问只通过 sidecar。这里的 sidecar 是 <code>objectstore-plugin</code>（<code>cmd/objectstore-plugin</code>），同一个二进制按启动参数运行在两种模式下，分别部署在两个组件旁边：</p>
+<ul>
+<li><strong>control 模式</strong>：作为 <code>ate-api-server</code> 的 sidecar 运行，提供 <code>ControlProvider</code>，按整个快照前缀做服务端复制和删除（创建 tag 也走这条路径）。</li>
+<li><strong>node 模式</strong>：作为每台节点上 <code>atelet</code> 的 sidecar 运行，提供 <code>NodeProvider</code> 和 <code>AssetProvider</code>：前者按文件上传、下载快照，后者拉取 sandbox 资产。GCS 上它还会向 <code>ControlProvider</code> 换取 actor 级临时凭证。</li>
+<li><strong>worker Pod</strong>：<code>ateworker-gvisor</code> 和 <code>ateworker-microvm</code> 不直接访问对象存储，只读写 <code>/var/lib/ate</code> 下的本地文件。</li>
+</ul>
+<p><code>ate-api-server</code> 和 <code>atelet</code> 本身不持有 bucket 的写凭证，也不替快照签发访问权限。这样划分的原因是权限：快照的读写凭证可以按 actor 前缀签发，只交给节点上的 sidecar；对象存储的 key 也按 actor 和 atespace 分段，使这种前缀授权成为可能。</p>
+<p>这种 sidecar 机制的核心是把对象存储访问集中到两个专用容器，而不是让每个组件都持有 bucket 权限。好处是：</p>
+<ul>
+<li><strong>凭证不扩散</strong>：只有 sidecar 持有对象存储配置和凭证，<code>atelet</code>、worker 和 sandbox 都不直接连 bucket；主进程也不用把对象存储 SDK 和长期凭证编进来。</li>
+<li><strong>节点侧按 actor 收窄</strong>：GCS 上，<code>NodeProvider</code> 的每次快照传输都用 worker-for-actor JWT 换取只覆盖该 actor 前缀的短期 token；S3 上则只能用 Pod 的 ambient 凭证。</li>
+<li><strong>便于加固</strong>：sidecar 无 shell、只挂必要目录、只开本地 Unix socket，比把对象存储逻辑放进整个 API server 更容易做最小镜像和网络限制。</li>
+</ul>
+<p>但 <code>ControlProvider</code> 本身是特权组件：它要复制、删除任意快照前缀，因此需要覆盖所有快照的 ambient 凭证；<code>NodeProvider</code> 在本节点也是 root，能看到该节点上所有 actor 的本地快照。</p>
+<h2 id="一个-sandbox-看到的文件系统"><a class="markdownIt-Anchor" href="#一个-sandbox-看到的文件系统"></a> 一个 sandbox 看到的文件系统</h2>
+<h3 id="镜像层缓存与-rootfs-组装"><a class="markdownIt-Anchor" href="#镜像层缓存与-rootfs-组装"></a> 镜像层缓存与 rootfs 组装</h3>
+<p>Substrate 不在每个 actor 启动时重新拉取镜像。<code>atelet</code> 在节点上维护一个 OCI 镜像层缓存，路径是 <code>/var/lib/ate/image-cache</code>：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">/var/lib/ate/image-cache/</span><br><span class="line">  version</span><br><span class="line">  layers/sha256/&lt;diffID&gt;/</span><br><span class="line">    fs/                 解包后的只读层目录</span><br><span class="line">    whiteouts.json      这一层里的 whiteout 记录</span><br><span class="line">    allocated           占用的磁盘块，GC 用</span><br><span class="line">    finalized           由 worker 完成 whiteout 物化</span><br><span class="line">  manifests/sha256/&lt;digest&gt;.json</span><br></pre></td></tr></table></figure>
+<p>缓存用两种摘要做索引：每个镜像层按<strong>解压后</strong>内容的 SHA-256（diffID）存放，每个镜像记录按 manifest 的 SHA-256 存放。拉取一个层时，Substrate 先校验下载到的压缩数据，解压后再校验解压后的内容；任何一次不匹配，层都不会进入缓存。解包先写到 <code>.tmp-*</code> 临时目录，完成后原子改名到最终路径，因此并发读取方不会看到解压到一半的层。</p>
+<p><code>/var/lib/ate</code> 是节点上的真实目录。<code>atelet</code> 和 worker 是两个不同的 Pod：前者负责拉镜像、解包层、准备 bundle，后者负责启动 sandbox 并读取这些文件。为了让两边看到同一份内容，两个 Pod 都用 hostPath 卷把节点的 <code>/var/lib/ate</code> 挂到容器内的同一路径——hostPath 是 Kubernetes 的一种存储卷（Volume）类型，作用是把节点上的目录直接挂进 Pod。这样 bundle 的目录结构对两者一致：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">/var/lib/ate/actors/&lt;actor uid&gt;/bundles/&lt;container&gt;/</span><br><span class="line">  config.json           OCI runtime spec</span><br><span class="line">  rootfs-overlay.json   镜像层与卷的组装说明</span><br><span class="line">  rootfs/               rootfs 的挂载点</span><br><span class="line">  upper/                这个容器的可写层</span><br><span class="line">  work/                 overlayfs 的工作目录</span><br><span class="line">  volumes/&lt;name&gt;/       image 类型卷的挂载点</span><br></pre></td></tr></table></figure>
+<p>真正组装 rootfs 的是 worker Pod 里的 <code>ateworker-gvisor</code> 或 <code>ateworker-microvm</code>。<code>atelet</code> 只负责拉取镜像、解包层，并写好 <code>rootfs-overlay.json</code>；worker 进程再把缓存的镜像层和 <code>upper/</code> 叠成 overlay，以 bundle 下的 <code>rootfs/</code> 目录为挂载点，合并后的目录树就是 sandbox 启动时看到的根文件系统 <code>/</code>。同样是这个挂载点，几个位置看到的并不一样：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">位置</th>
+<th style="text-align:left">看到的 <code>rootfs/</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">宿主机、<code>atelet</code> Pod</td>
+<td style="text-align:left">空目录</td>
+</tr>
+<tr>
+<td style="text-align:left">worker Pod</td>
+<td style="text-align:left">合并后的 rootfs</td>
+</tr>
+<tr>
+<td style="text-align:left">sandbox（gVisor）</td>
+<td style="text-align:left">根文件系统 <code>/</code></td>
+</tr>
+<tr>
+<td style="text-align:left">sandbox（microVM）</td>
+<td style="text-align:left">guest 通过 virtio-fs 看到的宿主机共享目录，挂在 <code>/run/kata-containers/shared/containers/&lt;cid&gt;/rootfs</code></td>
+</tr>
+</tbody>
+</table>
+<p>worker 挂载的 overlay 只在它自己的 mount namespace 里可见，所以宿主机和 <code>atelet</code> 看到的 <code>rootfs/</code> 是空目录。</p>
+<p>多个 actor 使用同一个镜像时，lowerdir 指向同一批层目录，只有可写层是各自的。一条新写入的文件会先从只读层复制到可写层，之后所有修改都留在那里。<code>ROOTFS</code> 快照保存的就是这部分可写状态：microVM 把它放在宿主机的 <code>rootfs-upper/&lt;container&gt;/fs</code>，gVisor 则在 checkpoint 时按容器的 rootfs 挂载点捕获。</p>
+<h3 id="卷durabledir-image-csi-和-systeminfo"><a class="markdownIt-Anchor" href="#卷durabledir-image-csi-和-systeminfo"></a> 卷：durableDir、image、CSI 和 systemInfo</h3>
+<p>sandbox 里除了 rootfs，还会挂载多类卷。Substrate 的 <code>ActorTemplate</code> 支持四类卷，它们的持久化语义完全不同：</p>
+<ul>
+<li><strong><code>durableDir</code></strong>：节点上的一个目录，路径是 <code>/var/lib/ate/actors/&lt;uid&gt;/durable-dir/&lt;name&gt;</code>。每次 Run 或 Restore 前，<code>atelet</code> 都会先清空它：普通 Run 会以 <code>0777</code> 重建一个空目录；Restore 则从快照还原文件内容和目录权限，容器自己 <code>chmod</code> 的结果也会恢复。它看起来像 Kubernetes 的 <code>emptyDir</code>，但内容会进入快照，<strong>所以 <code>持久</code> 指的是通过快照持久，而不是本地目录一直保留</strong>。</li>
+<li><strong><code>image</code></strong>：一个只读的 OCI 镜像卷，按 digest 固定版本。它被组装到 bundle 的 <code>volumes/&lt;name&gt;/</code> 下，作为只读层挂进容器，适合放模型、工具或静态数据。只读内容不需要进入 actor 快照。</li>
+<li><strong><code>external</code></strong>：通过 CSI 驱动提供的外部卷，前是 preview 功能。CSI 是 Container Storage Interface（容器存储接口），是 Kubernetes 定义的一套标准接口，用来让 Kubernetes 对接不同厂商、不同类型的存储系统。<code>atelet</code> 调用 kubelet 的 CSI node socket，把卷挂到 <code>/var/lib/ate/actors/&lt;uid&gt;/volumes/&lt;name&gt;</code>。卷里的数据由外部存储系统负责，<strong>不进入快照</strong>；挂起时卷被卸载，恢复时按卷 ID 重新挂载。这是它和 <code>durableDir</code> 最关键的区别。</li>
+<li><strong><code>systemInfo</code></strong>：由平台生成的只读身份信息，例如 actor 的名字、atespace、UID，以及按需注入的凭证。它不承载业务数据。</li>
+</ul>
+<p>除了卷，sandbox 还会拿到几块 <code>tmpfs</code>：<code>/dev/shm</code> 固定 64 MiB；<code>/tmp</code> 在 gVisor 上最多是内存限制的一半，在 microVM 上最多是 guest 可用内存的一半。这些 <code>tmpfs</code> 不在 rootfs overlay 里，所以 <code>ROOTFS</code> 快照恢复后它们是空的，<code>MEMORY</code> 快照则会把其中的内容一并保留。</p>
+<p><code>/run</code> 也不是 <code>tmpfs</code>：OCI spec 里没有为它单独列挂载项，它直接属于 rootfs overlay。因此镜像里 <code>/run</code> 下的文件对 sandbox 可见，sandbox 对 <code>/run</code> 的写入也会进入 <code>ROOTFS</code> 快照。</p>
+<h3 id="gvisor-与-microvm-的差异"><a class="markdownIt-Anchor" href="#gvisor-与-microvm-的差异"></a> gVisor 与 microVM 的差异</h3>
+<p>两种 sandbox 共用同一套镜像缓存和 bundle 布局，但把文件系统送进 sandbox 的方式不同。细节留到下一节结合快照展开，这里先建立一个直觉：</p>
+<ul>
+<li><strong>gVisor</strong> 的 rootfs 是一个普通的 OCI bundle。<code>runsc</code> 启动时读取 bundle 的 <code>config.json</code> 和 <code>rootfs/</code>，在用户态内核里运行容器。<code>durableDir</code> 卷通过 runsc 的 mount hint 声明为容器间共享的 tmpfs，数据源指向节点上的 durable-dir 路径。</li>
+<li><strong>microVM</strong> 的 rootfs 和卷都留在宿主机上，通过一条 virtio-fs 共享送进 guest。guest 里看到的 <code>/run/kata-containers/shared/containers/...</code> 是宿主机目录的映射；rootfs 的可写层、durableDir、CSI 卷、镜像卷都是这条共享下的子目录。因此增加一个卷不需要增加虚拟设备。</li>
+</ul>
+<p>这也决定了两者保存快照时的形态：gVisor 让 <code>runsc</code> 直接对自己的内部文件系统做 checkpoint，microVM 则由 <code>ateworker-microvm</code> 把宿主机上的目录打成 tar。</p>
+<h2 id="三档快照"><a class="markdownIt-Anchor" href="#三档快照"></a> 三档快照</h2>
+<p>快照不是一个“要么全存、要么全不存”的开关。Substrate 把 actor 的状态分成三层，每一层都包含前一层：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">档位</th>
+<th style="text-align:left">在上一层基础上额外保存</th>
+<th style="text-align:left">恢复方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>VOLUMES</code></td>
+<td style="text-align:left"><code>durableDir</code> 卷的内容</td>
+<td style="text-align:left">冷启动，卷数据先还原</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ROOTFS</code></td>
+<td style="text-align:left">加上每个容器可写 rootfs 层</td>
+<td style="text-align:left">冷启动，卷和 rootfs 修改一起还原</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>MEMORY</code></td>
+<td style="text-align:left">加上进程树或 guest 内存</td>
+<td style="text-align:left">从 checkpoint 直接恢复执行</td>
+</tr>
+</tbody>
+</table>
+<p>三档按保存的状态由少到多排列。<code>VOLUMES</code> 最小，只保存 <code>durableDir</code> 卷的内容；<code>ROOTFS</code> 再加上每个容器的可写 rootfs 层，恢复后进程要重新启动；<code>MEMORY</code> 是默认档位，连内存和进程树一起保存，恢复后从暂停点继续。</p>
+<p>三层之外的东西不会被保存：</p>
+<ul>
+<li><strong>只读镜像层</strong>不进入快照。它们由镜像 digest 决定，恢复时从节点缓存重新组装。</li>
+<li><strong>CSI 外部卷</strong>不进入快照。数据在外部存储系统里，挂起时卸载，恢复时按卷 ID 重新挂载。</li>
+<li><strong><code>systemInfo</code> 卷</strong>不进入快照，每次启动重新生成。</li>
+</ul>
+<p>挂载点的情况要单独看。<code>/tmp</code> 和 <code>/dev/shm</code> 是 tmpfs，内容只在内存里：<code>MEMORY</code> 快照保存内存，所以恢复后内容还在；<code>ROOTFS</code> 和 <code>VOLUMES</code> 不保存内存，恢复后这两个目录是空的。<code>/run</code> 则属于 rootfs overlay，写入落在可写层，由 <code>ROOTFS</code> 快照保存。</p>
+<p>快照还带着两个兼容性标记：</p>
+<ul>
+<li><code>actorTemplateUid</code>：<code>MEMORY</code> 和 <code>ROOTFS</code> 都绑定到生成它的 <code>ActorTemplate</code>。actor 在挂起状态下换模板时，只保留 <code>VOLUMES</code> 数据，下次恢复冷启动容器。原因是 rootfs 可写层是叠在旧模板镜像之上的，换镜像后继续叠加可能得到不一致的视图。</li>
+<li><code>sandboxRuntime</code>：<code>MEMORY</code> 还绑定到生成快照时的运行时版本。恢复时调度器会优先找仍提供兼容运行时的 worker；如果没有兼容的 worker 还有容量，就降级为 <code>ROOTFS</code>，在默认运行时上冷启动。<code>ROOTFS</code> 和 <code>VOLUMES</code> 快照不限制运行时版本，gVisor 会用 worker 当前的默认 <code>runsc</code> 读取旧版本写下的文件系统 checkpoint。</li>
+</ul>
+<h3 id="microvm宿主机-overlay-与内存快照"><a class="markdownIt-Anchor" href="#microvm宿主机-overlay-与内存快照"></a> microVM：宿主机 overlay 与内存快照</h3>
+<p>microVM 的 rootfs 在宿主机上叠了两次，guest 内核始终不参与：</p>
+<ol>
+<li><strong>基础层</strong>：和前面 gVisor 一样，用缓存里的 OCI 镜像层作 lowerdir、bundle 下的 <code>upper/</code> 作可写层，在 bundle 的 <code>rootfs/</code> 上挂出基础 rootfs。宿主机侧写的文件（例如 DNS 配置）落在这个 <code>upper/</code> 里。</li>
+<li><strong>可写层</strong>：再以基础 rootfs 为 lowerdir、<code>/var/lib/ate/actors/&lt;uid&gt;/rootfs-upper/&lt;container&gt;/fs</code> 为 upperdir 叠第二层，挂到 virtiofsd 服务的共享目录下。这一层才是 sandbox 运行时真正写入的地方，也是快照要保存的 rootfs 可写层。</li>
+</ol>
+<p>一个 microVM sandbox 里可以跑多个应用容器；路径里的 <code>&lt;container&gt;</code> 就是这些应用容器的名字。同一个容器的 bundle 目录、可写层和快照 tar 都靠这个名字对应。</p>
+<p>要叠两次，是因为两层的生命周期不同。第一层把只读镜像和宿主机注入的配置（例如 <code>/etc/hosts</code>、DNS）合成基础 rootfs，对第二层来说它是只读的 lowerdir，恢复时可以从镜像缓存重新组装；第二层才是 sandbox 的磁盘可写层，sandbox 对 rootfs 的写入都落在这里，快照也只打包这个 upperdir。这样基础 rootfs 不必进快照，镜像层还能继续被多个 actor 共享。</p>
+<p>两次挂载都在宿主机内核里完成，guest 只看到最终合并结果。virtiofsd 把第二层的挂载目录通过一条 virtio-fs 共享暴露给 guest，sandbox 内的进程以这个目录为根文件系统。<code>durableDir</code>、CSI 卷、<code>systemInfo</code> 和镜像卷也走同一条 virtio-fs 共享，每个卷对应共享目录里的一个子目录。因此一个 actor 无论挂多少个卷，guest 都只需要一个 virtio-fs 设备。</p>
+<p>挂起时，<code>ateworker-microvm</code> 先暂停 vCPU，然后并行做三件事：</p>
+<ul>
+<li>让 Cloud Hypervisor 把 VM 状态写到 checkpoint 目录。</li>
+<li>把每个容器的 <code>rootfs-upper/&lt;container&gt;/fs</code> 打成 tar。</li>
+<li>把每个 <code>durableDir</code> 打成 tar。</li>
+</ul>
+<p><code>MEMORY</code> 快照的目录最终是这样一组平铺的文件：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">/var/lib/ate/snapshots/&lt;actor uid&gt;/checkpoint-state/</span><br><span class="line">  base-id</span><br><span class="line">  config.json</span><br><span class="line">  state.json</span><br><span class="line">  memory-ranges</span><br><span class="line">  rootfs-upper-&lt;container&gt;.tar</span><br><span class="line">  durable-dir-&lt;volume&gt;.tar</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>config.json</code> 和 <code>state.json</code> 是 Cloud Hypervisor 的 VM 配置与设备状态。</li>
+<li><code>memory-ranges</code> 是稀疏的 guest 内存镜像，只包含实际写入的内存区间。</li>
+<li><code>base-id</code> 记录 guest 内存里的 virtio-fs 路径所绑定的基础 sandbox ID。冷启动的 actor 是这个 actor 自己的 ID；从 golden 恢复的 actor 则沿用 golden ID，保证恢复后 guest 仍然能在 <code>&lt;baseID&gt;/rootfs</code> 找到它引用的只读基础。</li>
+<li><code>rootfs-upper-*.tar</code> 是每个容器的可写层。tar 里保留了权限、属主、mtime、硬链接和 overlay whiteout，所以恢复后的目录语义和挂起前一致。</li>
+<li><code>durable-dir-*.tar</code> 是每个 durable 卷的内容。</li>
+</ul>
+<p>三档快照保存的文件不同：</p>
+<ul>
+<li><code>MEMORY</code>：Cloud Hypervisor 的 <code>config.json</code>、<code>state.json</code>、<code>memory-ranges</code>，加上 <code>base-id</code>、每个容器的 <code>rootfs-upper-*.tar</code> 和每个卷的 <code>durable-dir-*.tar</code>。</li>
+<li><code>ROOTFS</code>：去掉 VM 状态文件和 <code>base-id</code>，只保留 <code>rootfs-upper-*.tar</code> 和 <code>durable-dir-*.tar</code>。</li>
+<li><code>VOLUMES</code>：只保留 <code>durable-dir-*.tar</code>。</li>
+</ul>
+<p>另外三类数据从不进快照：</p>
+<ul>
+<li>只读镜像层：由镜像缓存重建。</li>
+<li>CSI 卷：由外部存储负责，恢复时重新挂载。</li>
+<li><code>systemInfo</code>：每次启动重新生成。</li>
+</ul>
+<p>恢复 <code>MEMORY</code> 时，<code>ateworker-microvm</code> 先把 tar 还原成宿主目录，再重建 overlay、启动 virtiofsd，然后启动一个新的 Cloud Hypervisor 进程，把 <code>memory-ranges</code> 作为内存快照恢复。默认使用 <strong>OnDemand</strong> 模式：通过 <code>userfaultfd</code> 按需加载内存页，guest 访问到某一页时才从快照文件读取，因此恢复不必等整个内存镜像读完。如果运行时只能做全量预读，则退回 <strong>Copy</strong> 模式，一次性把有效内存页读进来。</p>
+<p>OnDemand 模式下，<code>memory-ranges</code> 要一直保留到 VM 结束，后续缺页还要从它读取。下一次挂起时，Cloud Hypervisor 只写出恢复后新触碰的内存页，<code>ateworker-microvm</code> 再把这份增量合并回基础镜像。</p>
+<h3 id="gvisorrunsc-的-checkpoint-bundle"><a class="markdownIt-Anchor" href="#gvisorrunsc-的-checkpoint-bundle"></a> gVisor：runsc 的 checkpoint bundle</h3>
+<p>Substrate 的隔离单元是 sandbox，而不是单个容器。gVisor 里，Substrate 先让 <code>runsc</code> 创建一个 sandbox（ID 为 <code>_sandbox</code>），并用 <code>-no-root-container</code> 启动它：这个 sandbox 只承载 gVisor 的用户态内核 Sentry，本身没有进程和 rootfs。每个应用容器再作为独立的 <code>runsc</code> 容器加入同一个 sandbox，共享这个 Sentry。每个应用容器有自己的 bundle：<code>runsc</code> 读取 <code>config.json</code>，把 bundle 的 <code>rootfs/</code> 作为容器根文件系统来启动进程。</p>
+<p><code>durableDir</code> 通过两项声明挂进 sandbox：sandbox 的 OCI spec 上为每个 durable 卷声明一组 runsc mount hint（类型 <code>tmpfs</code>、<code>share=container</code>、source 指向节点的 durable-dir、权限 <code>0777</code>），每个应用容器的 spec 再把它 bind mount 到声明的 <code>mountPath</code>。checkpoint 因此按“声明”而不是按“挂载位置”识别 durable 卷；<code>systemInfo</code> 只是普通的只读 bind，不在声明里，所以不会被捕获。</p>
+<p>挂起时，worker 根据保真度选择 <code>runsc</code> 命令：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">档位</th>
+<th style="text-align:left">命令</th>
+<th style="text-align:left">保存内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>VOLUMES</code></td>
+<td style="text-align:left"><code>runsc fscheckpoint</code></td>
+<td style="text-align:left">durable 卷的文件系统</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ROOTFS</code></td>
+<td style="text-align:left"><code>runsc fscheckpoint</code></td>
+<td style="text-align:left">每个容器的 rootfs 可写层，加上 durable 卷</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>MEMORY</code></td>
+<td style="text-align:left"><code>runsc checkpoint</code></td>
+<td style="text-align:left">整个 Sentry 和进程树，以及文件系统 bundle</td>
+</tr>
+</tbody>
+</table>
+<p>两种命令的区别：</p>
+<ul>
+<li><code>fscheckpoint</code>：只保存文件系统。</li>
+<li><code>checkpoint</code>：保存整个进程树，并把文件系统拆到 <code>rootfs/</code> 和 <code>fs/</code> 两个目录。</li>
+</ul>
+<p>两种命令都会让 sandbox 退出，所以挂起后 worker 直接销毁容器。产物统一落在 <code>checkpoint-state/</code> 下：</p>
+<ul>
+<li>顶层：进程和内存 checkpoint。</li>
+<li><code>rootfs/</code>：容器可写层的文件系统 bundle。</li>
+<li><code>fs/</code>：durable 卷的文件系统 bundle。</li>
+</ul>
+<p>恢复分两种：</p>
+<ul>
+<li><code>VOLUMES</code> 和 <code>ROOTFS</code>：走冷启动。<code>runsc create</code> 用 <code>--fs-restore-image-path</code> 先还原文件系统，再启动容器。</li>
+<li><code>MEMORY</code>：先建 sandbox、还原文件系统，再执行 <code>runsc restore -image-path</code> 恢复 Sentry 和进程树。</li>
+</ul>
+<p>无论哪种，<code>runsc</code> 都在后台加载内存页；worker 用 <code>runsc wait -restore</code>/<code>-fsrestore</code> 等加载完成后，再转发入口流量。</p>
+<h2 id="节点上的存储"><a class="markdownIt-Anchor" href="#节点上的存储"></a> 节点上的存储</h2>
+<p>节点上有两个存储根：<code>/var/lib/ate</code> 和 <code>/var/lib/atelet</code>。前者以 hostPath 的形式挂进 <code>atelet</code> 和每个 worker Pod，路径保持一致；后者只挂给 <code>atelet</code>，worker 看不到。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line">/var/lib/ate/                         atelet 与 worker 共用</span><br><span class="line">  actors/&lt;actor uid&gt;/</span><br><span class="line">    bundles/&lt;container&gt;/              config.json、rootfs-overlay.json、rootfs/、upper/、work/</span><br><span class="line">    rootfs-upper/&lt;container&gt;/fs       microVM 每个容器的可写层</span><br><span class="line">    durable-dir/&lt;volume&gt;/             durableDir 卷</span><br><span class="line">    volumes/&lt;volume&gt;/                 CSI 外部卷挂载点</span><br><span class="line">    system-info/&lt;volume&gt;/             平台生成的身份信息</span><br><span class="line">    sandbox-assets/                   指向资产缓存的硬链接</span><br><span class="line">    sandbox-assets.staging/           Run 期间的暂存目录</span><br><span class="line">    sandbox-assets.json               这个 actor 使用的资产记录</span><br><span class="line">    snapshot-state.json               本地快照的跨激活元数据</span><br><span class="line">  snapshots/&lt;actor uid&gt;/</span><br><span class="line">    checkpoint-state/                 worker 写 checkpoint 的目录</span><br><span class="line">    restore-state/                    恢复时下载的暂存目录</span><br><span class="line">    local-checkpoint/&lt;uuid&gt;/          挂起后保留的本地快照</span><br><span class="line">  workers/&lt;pod uid&gt;/</span><br><span class="line">    sandbox-runtimes.json</span><br><span class="line">    default-runtime/&lt;hash&gt;/           默认运行时的硬链接</span><br><span class="line">  image-cache/                        OCI 镜像层缓存</span><br><span class="line">  snapshot-cache/                     共享快照缓存</span><br><span class="line">  sandbox-asset-cache/                sandbox 资产缓存</span><br><span class="line">  sandbox-asset-scratch/              临时资产目录，启动时清空</span><br><span class="line">  sandbox-runtime-index.json          运行时哈希到资产记录的索引</span><br><span class="line">/var/lib/atelet/                      只有 atelet 挂载</span><br><span class="line">  cache-boot-id</span><br></pre></td></tr></table></figure>
+<p>几个核心目录的作用：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">路径</th>
+<th style="text-align:left">作用</th>
+<th style="text-align:left">生命周期</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/bundles/</code></td>
+<td style="text-align:left">每个应用容器的 OCI bundle：<code>config.json</code>、<code>rootfs-overlay.json</code>、<code>rootfs/</code>、<code>upper/</code>、<code>work/</code></td>
+<td style="text-align:left">每次 Run/Restore 重建</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/rootfs-upper/</code></td>
+<td style="text-align:left">microVM 里每个应用容器的 rootfs 可写层</td>
+<td style="text-align:left">随 <code>ROOTFS</code>/<code>MEMORY</code> 快照保留</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/durable-dir/</code></td>
+<td style="text-align:left"><code>durableDir</code> 卷</td>
+<td style="text-align:left">每次 Run/Restore 重建，内容来自快照</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/volumes/</code></td>
+<td style="text-align:left">CSI 外部卷挂载点</td>
+<td style="text-align:left">由外部存储负责，不进快照</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/system-info/</code></td>
+<td style="text-align:left">平台注入的身份信息</td>
+<td style="text-align:left">每次启动重新生成</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>actors/&lt;uid&gt;/sandbox-assets/</code></td>
+<td style="text-align:left">指向资产缓存的硬链接</td>
+<td style="text-align:left">跨激活保留</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>snapshots/&lt;uid&gt;/checkpoint-state/</code></td>
+<td style="text-align:left">worker 写 checkpoint 的工作目录</td>
+<td style="text-align:left">挂起时写入</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>snapshots/&lt;uid&gt;/restore-state/</code></td>
+<td style="text-align:left">恢复时下载快照的暂存目录</td>
+<td style="text-align:left">恢复后清理</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>snapshots/&lt;uid&gt;/local-checkpoint/</code></td>
+<td style="text-align:left">本地保留的快照副本</td>
+<td style="text-align:left">detach 后删除</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>workers/&lt;pod uid&gt;/</code></td>
+<td style="text-align:left">worker 的默认运行时及硬链接</td>
+<td style="text-align:left">随 worker 生命周期</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>image-cache/</code></td>
+<td style="text-align:left">OCI 镜像层和 manifest 缓存</td>
+<td style="text-align:left">内容寻址，GC 管理</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>snapshot-cache/</code></td>
+<td style="text-align:left">共享快照缓存</td>
+<td style="text-align:left">只读快照复用</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>sandbox-asset-cache/</code></td>
+<td style="text-align:left">sandbox 资产缓存</td>
+<td style="text-align:left">硬链接引用，GC 管理</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/var/lib/atelet/cache-boot-id</code></td>
+<td style="text-align:left">缓存对应的 boot ID</td>
+<td style="text-align:left">boot ID 变化时重建缓存</td>
+</tr>
+</tbody>
+</table>
+<p>worker Pod 里的 <code>/var/lib/ate</code> 使用 <code>HostToContainer</code> 挂载传播。worker 能看见宿主机新增的文件，但它在自己 mount namespace 里挂载的 overlay 不会反向传播到宿主机。因此 <code>atelet</code> 看不到 rootfs 的实际挂载点，只能通过 <code>rootfs-overlay.json</code> 判断 bundle 是否仍被使用；镜像缓存的 GC 也是这么判断的。</p>
+<p><code>actors/</code> 下的两个 JSON 文件值得单独说明：<code>sandbox-assets.json</code> 和 <code>snapshot-state.json</code> 直接放在 actor 目录顶层，不在每次启动都会清空的子目录里。它们跨激活保留，用于记录这个 actor 使用的资产和快照相关的元数据。</p>
+<h2 id="对象存储快照如何落盘"><a class="markdownIt-Anchor" href="#对象存储快照如何落盘"></a> 对象存储：快照如何落盘</h2>
+<h3 id="快照路径与归属"><a class="markdownIt-Anchor" href="#快照路径与归属"></a> 快照路径与归属</h3>
+<p><code>--snapshot-location</code> 决定快照在对象存储里的根路径，例如 <code>gs://bucket/root/</code>。这个根路径下放两类快照：actor 自己的快照，以及 tag 保存的副本。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">归属</th>
+<th style="text-align:left">存的是什么</th>
+<th style="text-align:left">路径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">actor</td>
+<td style="text-align:left">actor 自己挂起后上传的快照</td>
+<td style="text-align:left"><code>&lt;location&gt;/atespaces/&lt;atespace&gt;/actors/&lt;actor uid&gt;/snapshots/&lt;snapshot name&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left">tag</td>
+<td style="text-align:left">从某份 actor 快照复制出的不可变副本</td>
+<td style="text-align:left"><code>&lt;location&gt;/atespaces/&lt;atespace&gt;/tags/&lt;tag uid&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>如果启用了 <code>PerTemplateSnapshotLocation</code> 预览功能，模板可以用 <code>snapshotConfig.storageLocation</code> 覆盖服务端的 <code>--snapshot-location</code>。</p>
+<p>路径里用 UID 而不是名字，所以删除后重建同名 actor 或 tag，不会读到旧的快照。</p>
+<p>tag 的目录和 actor 不同：</p>
+<ul>
+<li><strong>目录形态</strong>：tag 路径下直接是一份快照，没有 <code>snapshots/&lt;name&gt;</code> 这一层。</li>
+<li><strong>创建方式</strong>：创建 tag 时，<code>ControlProvider</code> 在服务端复制整个前缀，数据不经过 ate-api-server；复制完成后 tag 才可用。</li>
+<li><strong>引用关系</strong>：actor 从 tag 创建时，读取的仍是 tag 前缀下的对象，不会把快照复制到 actor 自己的前缀。因此 actor 之后挂起或删除，都影响不到 tag。</li>
+</ul>
+<p>路径里的 UID 还决定了授权范围。对象存储的 IAM 条件只能匹配路径前缀，看不懂 manifest 里的身份；把 atespace 和 UID 放进路径后，就能只给某个 actor 的前缀签发凭证。</p>
+<p>这个根路径本身也有格式限制：每一段只允许 ASCII 字母、数字、<code>_</code> 和 <code>-</code>，且不能叫 <code>atespaces</code>（不区分大小写）。否则，一个 location 可能落进另一个 location 的 <code>atespaces/...</code> 下，导致一套前缀授权意外覆盖到另一套快照。</p>
+<h3 id="对象与-manifest"><a class="markdownIt-Anchor" href="#对象与-manifest"></a> 对象与 manifest</h3>
+<p>一个快照由一组对象组成，文件名直接落在快照 URI 下面：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">&lt;snapshot URI&gt;/manifest.json      未压缩的 JSON，提交标记</span><br><span class="line">&lt;snapshot URI&gt;/&lt;file&gt;.zstd        每个数据文件一个对象</span><br><span class="line">&lt;snapshot URI&gt;/fs/&lt;file&gt;.zstd     子目录文件保留相对路径</span><br></pre></td></tr></table></figure>
+<p>上传顺序和 manifest 的作用：</p>
+<ul>
+<li><strong>上传顺序</strong>：先传数据文件，最后传 <code>manifest.json</code>。</li>
+<li><strong>完整性标志</strong>：读取方看到 <code>manifest.json</code> 才把快照当作完整；上传中断只会留下没有 manifest 的孤儿对象，按前缀清理即可。</li>
+<li><strong>manifest 内容</strong>：记录 sandbox class、sandbox 资产、atespace 和 actor 身份、文件列表、保真度等；本地副本还多一个 boot ID，上传前会清掉。</li>
+</ul>
+<p>数据对象按文件分别做 zstd 压缩，压缩流被切成独立帧并行处理。稀疏文件使用 Substrate 自己的格式：文件头是 <code>ATESPRSE</code> 魔数，后面是版本号和 zstd 压缩的数据区间列表，空洞不写入。下载时根据魔数自动识别，旧快照里的普通 zstd 流也能读。GCS 和 S3 的上传细节不同：GCS 对稀疏文件按约 64 MiB 的数据区间分片，再用 compose 合并；S3 走标准的 multipart upload。上传共享一个默认 512 MiB 的内存预算，文件很大时会减少并发分片，避免把节点内存打满。</p>
+<p>Substrate 不为快照对象额外记录校验和，完整性由存储后端负责；只有 sandbox 资产会额外校验 sha256，而且下载后要再验一次。</p>
+<h3 id="谁能访问对象存储"><a class="markdownIt-Anchor" href="#谁能访问对象存储"></a> 谁能访问对象存储</h3>
+<p>快照和 sandbox 资产都要经过 sidecar，但三个 Provider 的权限并不相同：</p>
+<ul>
+<li><code>NodeProvider</code>：按文件上传、下载快照，不能复制或删除整个前缀。</li>
+<li><code>AssetProvider</code>：只拉取 sandbox 资产。</li>
+<li><code>ControlProvider</code>：复制、删除整个快照前缀。</li>
+</ul>
+<p>GCS 上，<code>NodeProvider</code> 向 <code>ControlProvider</code> 换取 actor 级临时凭证：</p>
+<ol>
+<li>请求携带 worker-for-actor JWT。</li>
+<li><code>ControlProvider</code> 的交换服务确认 JWT 属于该 actor，且 actor 仍在这个节点上。</li>
+<li>为 actor 前缀签发读写权限；快照借自 tag 时，再为 tag 前缀签发只读权限。</li>
+<li>返回只覆盖这些前缀的短期 downscoped token，<code>NodeProvider</code> 按 actor 缓存复用。</li>
+</ol>
+<p>S3 后端不交换凭证，直接使用 Pod 的 ambient 凭证；前缀级隔离依赖部署时配置的 IAM 策略，而不是 Substrate 动态签发。</p>
+<p>资产拉取由 <code>AssetProvider</code> 负责：它拒绝任何指向快照或 tag 前缀的 URL；下载先放在 <code>atelet</code> 读不到的位置，sha256 匹配后才交给 <code>atelet</code> 缓存，<code>atelet</code> 还会再验一次。</p>
+<h2 id="挂起与恢复的数据流"><a class="markdownIt-Anchor" href="#挂起与恢复的数据流"></a> 挂起与恢复的数据流</h2>
+<p>新 actor 创建后处于挂起状态，还没有自己的快照；它的第一次恢复就是首次启动，用的是模板的 golden 快照。</p>
+<h3 id="golden-快照"><a class="markdownIt-Anchor" href="#golden-快照"></a> golden 快照</h3>
+<p>golden 快照是为了加快新 actor 的启动。如果每个 actor 都从镜像冷启动，应用初始化就要反复执行；它把一次完整的启动结果保存下来，让后续 actor 直接从恢复点开始。</p>
+<p>生成过程：</p>
+<ol>
+<li>控制面按模板启动一个临时 golden actor，让它完成冷启动和初始化。</li>
+<li>挂起它，得到一份完整 checkpoint。</li>
+<li>把 checkpoint 复制成一个由模板持有的 tag，也就是 golden 快照。</li>
+<li>删除 golden actor。</li>
+</ol>
+<p>新 actor 第一次恢复时从 tag 的路径读取；等它第一次挂起，才把快照写到自己 actor 的路径下。tag 在创建时已经保存了独立副本，所以 actor 之后的挂起和删除都不会影响它。</p>
+<h3 id="挂起"><a class="markdownIt-Anchor" href="#挂起"></a> 挂起</h3>
+<p>一次挂起从控制面开始，到数据进入对象存储结束：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">SuspendActor</span><br><span class="line">     │</span><br><span class="line">     ▼</span><br><span class="line">worker: freeze sandbox, write checkpoint-state/</span><br><span class="line">     │   data files + .checkpoint-done.json</span><br><span class="line">     ▼</span><br><span class="line">atelet: verify files, stage hard links, write manifest.json</span><br><span class="line">     │</span><br><span class="line">     │  async (default): return now, upload in background</span><br><span class="line">     │  sync: upload first, then return</span><br><span class="line">     ▼</span><br><span class="line">NodeProvider (node)</span><br><span class="line">     │  data files first, manifest last</span><br><span class="line">     ▼</span><br><span class="line">object storage</span><br></pre></td></tr></table></figure>
+<p>具体步骤如下：</p>
+<ol>
+<li>控制面调用 atelet 的 <code>Checkpoint</code>，带上 actor、目标保真度和本次快照的序号（每次挂起递增）。atelet 检查序号，避免一次过期的挂起覆盖更新的快照。</li>
+<li>worker 冻结 sandbox。gVisor 走 <code>runsc</code> 的 <code>checkpoint</code> 或 <code>fscheckpoint</code>；microVM 暂停 vCPU 后让 Cloud Hypervisor 写内存快照，同时把 rootfs upper 和 durable 卷打成 tar。输出目录是 <code>snapshots/&lt;uid&gt;/checkpoint-state</code>。</li>
+<li>worker 返回写入的文件列表和完成标记。atelet 校验文件名和数量，把文件硬链接到临时目录并写好 <code>manifest.json</code>，再整体改名到 <code>local-checkpoint/&lt;snapshot uuid&gt;/</code>。硬链接让本地副本和暂存目录共享数据，不产生第二次拷贝。</li>
+<li>异步挂起在这里返回。上传任务在后台队列里等待 <code>--snapshot-upload-delay</code>（默认 5 分钟），然后调用 <code>NodeProvider</code>，先传数据文件，最后传 manifest。同步挂起则当场完成这次上传再返回。</li>
+<li>上传成功后，控制面把 <code>durableSnapshot</code> 标为 <code>COMPLETED</code>。actor 的旧快照按模式释放：同步挂起可以立即删除上一份外部快照；异步挂起要等新快照真正持久化，因为此时新快照还只在本地。</li>
+<li>worker 已经销毁 sandbox，它占用的内存和 CPU 回到 worker 池。本地副本继续保留，直到 <code>--snapshot-detach-delay</code>（默认 30 分钟）后由 detach 任务删除，或者在恢复时被重新使用。</li>
+</ol>
+<p>如果上传失败，atelet 按退避重试，目标对象名是确定的，重试直接覆盖。manifest 最后写的顺序保证：没有 manifest 的快照不会被误认为完整。</p>
+<h3 id="恢复"><a class="markdownIt-Anchor" href="#恢复"></a> 恢复</h3>
+<p>恢复走相反的方向：</p>
+<ol>
+<li>控制面调度到一个有容量的 worker。如果 actor 的最新快照还有 <code>locality</code>，调度器优先尝试它所在的节点。</li>
+<li>如果本地快照可用（boot ID 一致、文件齐全），atelet 直接把 <code>local-checkpoint/&lt;uuid&gt;/</code> 交给 worker，称为 <code>directLocal</code> 恢复。否则从对象存储把 manifest 和数据文件下载到 <code>restore-state/</code>。</li>
+<li>下载可以经过共享快照缓存。控制面把 golden 或 tag 快照标为共享后，atelet 用 <code>snapshot-cache</code> 缓存文件：gVisor 用硬链接，microVM 用私有稀疏拷贝。这样同一台节点上启动很多来自同一个 golden 快照的 actor，只需要从对象存储取一次。</li>
+<li>worker 调 <code>RestoreWorkload</code>。<code>MEMORY</code> 走运行时的恢复路径；<code>ROOTFS</code> 和 <code>VOLUMES</code> 先还原文件，再冷启动。microVM 的 <code>MEMORY</code> 恢复还会通过 <code>userfaultfd</code> 按需读内存，快照目录要保留到 VM 结束。</li>
+<li>恢复完成后，worker 删除不再需要的暂存文件并驱逐页缓存；<code>directLocal</code> 恢复会保留本地副本，因为 actor 之后还可能再次挂起或恢复。</li>
+<li>worker 报告就绪，控制面把 actor 置为 <code>RUNNING</code>，入口流量才开始转发。</li>
+</ol>
+<p>如果 <code>MEMORY</code> 恢复找不到兼容运行时的 worker，控制面会降级为 <code>ROOTFS</code>，在默认运行时上冷启动。失败会清理 <code>restore-state/</code>；本地快照本身不删，actor 可以重试或回退到上一次持久化快照。</p>
+<h2 id="设计取舍"><a class="markdownIt-Anchor" href="#设计取舍"></a> 设计取舍</h2>
+<p>把这些部分放在一起看，Substrate 的存储设计围绕几个明确的取舍展开。</p>
+<p><strong>本地热副本 + 远端持久化。</strong> 每次恢复都走对象存储，延迟和带宽都不可接受；只在本地保存，又无法跨节点恢复。Substrate 的做法是挂起后先保留本地副本，恢复优先命中本地，同时在后台把副本上传到对象存储。<code>--snapshot-detach-delay</code> 决定本地副本保留多久，异步挂起则接受“节点在实际上传完成前宕机可能丢状态”的风险。</p>
+<p><strong>分层的快照保真度。</strong> 只保存卷、保存卷和 rootfs、再保存内存，三档的存储成本和恢复速度差异很大。平台让模板选择默认档位，同时在调度受限时自动降级：没有兼容运行时的 worker 还有容量时，<code>MEMORY</code> 退回 <code>ROOTFS</code>，而不是让 actor 卡住。代价是快照必须携带模板和运行时的兼容性标记，恢复逻辑要处理降级。</p>
+<p><strong>内容寻址与硬链接。</strong> 镜像层按 diffID 去重，sandbox 资产按 sha256 去重，共享快照按 URI 和文件名去重。同一份数据在节点上只存一次，每个使用者拿一个硬链接。硬链接同时充当引用计数：只要还有链接，缓存就不能淘汰这个条目。这个设计省掉了显式的引用计数表，但也要求缓存和它的使用者位于同一个文件系统：镜像层、资产缓存要跟 <code>actors/</code> 同一挂载点，共享快照缓存要跟 <code>snapshots/</code> 同一挂载点；跨挂载点时会退化为拷贝。</p>
+<p><strong>快照数据只走 sidecar。</strong> <code>ate-api-server</code> 和 <code>atelet</code> 本身不持有带权限的 bucket 凭证；<code>NodeProvider</code> 按 actor 前缀拿临时 token，<code>ControlProvider</code> 只做前缀级的复制和删除。这样既把长期凭证隔离在 sidecar 里，也让按 actor 前缀授权的边界可以被插件强制执行。</p>
+<p><strong>manifest 最后写。</strong> 对象存储没有事务，Substrate 用“数据先、manifest 后”获得一个简单的提交点。读取方不需要扫描前缀判断完整性，只需要看 manifest 是否存在；失败重试使用确定的对象名，不会制造重复数据。</p>
+<p><strong>主动管理页缓存。</strong> 快照文件会污染页缓存，尤其是在同一节点上反复恢复大 actor 时。Substrate 在恢复后驱逐干净的页，并在写 checkpoint 时控制回写节奏，避免快照 I/O 和 actor 的内存争抢。这个细节不改变功能，但直接影响节点上能稳定运行多少 actor。</p>
+<p>这些选择没有一项是 Substrate 独有的，但组合起来形成了一条完整的通路：镜像和资产可以从任意节点重新获取，actor 的状态以快照为中心在本地和对象存储之间流动，恢复路径尽量短，失败时也有可回退的持久副本。</p>
+<h2 id="小结"><a class="markdownIt-Anchor" href="#小结"></a> 小结</h2>
+<p>把整条链路收拢起来：运行中的状态放在节点文件系统上，可恢复的状态做成快照；快照在本节点留热副本，在对象存储留持久副本。</p>
+<p>三类数据各走各的路。镜像层和 sandbox 资产是只读的，按内容寻址缓存，缺了可以重新下载；actor 的卷和 rootfs 可写层是活数据，通过 overlay 和 bind mount 暴露给 sandbox；进程或 VM 状态只在挂起时变成 checkpoint。三档快照按成本切开这些状态，模板和运行时标记决定哪些能直接恢复、哪些要降级冷启动。CSI 外部卷不在快照里，由外部存储负责。</p>
+<p>两套运行时的实现不同：gVisor 让 <code>runsc</code> 捕获 Sentry 的文件系统和进程，microVM 让 Cloud Hypervisor 保存 VM 状态并在宿主机上管理两层 overlay。但两者最终都产出一组带 manifest 的文件，差异收敛在 worker 内部。数据先写、manifest 最后写，内容寻址加硬链接，这些局部优化组合起来，才让“从任意节点恢复任意 actor”在延迟、成本和故障回退之间取得平衡。</p>
+
+    </div>
+
+    
+    
+    
+
+      <footer class="post-footer">
+          <div class="post-tags">
+              <a href="/fuchencong.github.io/tags/Go/" rel="tag"># Go</a>
+          </div>
+
+        
+
+
+        
+    <div class="post-nav">
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/14/go-substrate-03/" rel="prev" title="Substrate 学习 03：实现架构与核心组件">
+      <i class="fa fa-chevron-left"></i> Substrate 学习 03：实现架构与核心组件
+    </a></div>
+      <div class="post-nav-item">
+    <a href="/fuchencong.github.io/2026/12/12/go-substrate-02/" rel="next" title="Substrate 学习 02：容器技术概览">
+      Substrate 学习 02：容器技术概览 <i class="fa fa-chevron-right"></i>
+    </a></div>
+    </div>
+      </footer>
+    
+  </article>
+  
+  
+  
+
+
+
+          </div>
+          
+
+<script>
+  window.addEventListener('tabs:register', () => {
+    let { activeClass } = CONFIG.comments;
+    if (CONFIG.comments.storage) {
+      activeClass = localStorage.getItem('comments_active') || activeClass;
+    }
+    if (activeClass) {
+      let activeTab = document.querySelector(`a[href="#comment-${activeClass}"]`);
+      if (activeTab) {
+        activeTab.click();
+      }
+    }
+  });
+  if (CONFIG.comments.storage) {
+    window.addEventListener('tabs:click', event => {
+      if (!event.target.matches('.tabs-comment .tab-content .tab-pane')) return;
+      let commentClass = event.target.classList[1];
+      localStorage.setItem('comments_active', commentClass);
+    });
+  }
+</script>
+
+        </div>
+          
+  
+  <div class="toggle sidebar-toggle">
+    <span class="toggle-line toggle-line-first"></span>
+    <span class="toggle-line toggle-line-middle"></span>
+    <span class="toggle-line toggle-line-last"></span>
+  </div>
+
+  <aside class="sidebar">
+    <div class="sidebar-inner">
+
+      <ul class="sidebar-nav motion-element">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <!--noindex-->
+      <div class="post-toc-wrap sidebar-panel">
+          <div class="post-toc motion-element"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AD%98%E5%82%A8%E5%9F%BA%E7%A1%80"><span class="nav-number">1.</span> <span class="nav-text"> 存储基础</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%97%E5%AD%98%E5%82%A8-%E6%96%87%E4%BB%B6%E5%AD%98%E5%82%A8%E4%B8%8E%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8"><span class="nav-number">1.1.</span> <span class="nav-text"> 块存储、文件存储与对象存储</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%96%87%E4%BB%B6%E7%B3%BB%E7%BB%9F-inode-%E4%B8%8E%E9%A1%B5%E7%BC%93%E5%AD%98"><span class="nav-number">1.2.</span> <span class="nav-text"> 文件系统、inode 与页缓存</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%99%E6%97%B6%E5%A4%8D%E5%88%B6%E4%B8%8E-overlayfs"><span class="nav-number">1.3.</span> <span class="nav-text"> 写时复制与 OverlayFS</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#oci-%E9%95%9C%E5%83%8F%E4%B8%8E%E5%AE%B9%E5%99%A8-rootfs"><span class="nav-number">1.4.</span> <span class="nav-text"> OCI 镜像与容器 rootfs</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%99%9A%E6%8B%9F%E6%9C%BA%E7%9A%84%E5%AD%98%E5%82%A8"><span class="nav-number">1.5.</span> <span class="nav-text"> 虚拟机的存储</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#checkpoint-%E4%B8%8E-restore"><span class="nav-number">1.6.</span> <span class="nav-text"> checkpoint 与 restore</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E4%B8%AD%E7%9A%84%E5%BF%AB%E7%85%A7"><span class="nav-number">1.7.</span> <span class="nav-text"> 对象存储中的快照</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#substrate-%E7%9A%84%E5%AD%98%E5%82%A8%E5%85%A8%E6%99%AF"><span class="nav-number">2.</span> <span class="nav-text"> Substrate 的存储全景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA-sandbox-%E7%9C%8B%E5%88%B0%E7%9A%84%E6%96%87%E4%BB%B6%E7%B3%BB%E7%BB%9F"><span class="nav-number">3.</span> <span class="nav-text"> 一个 sandbox 看到的文件系统</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%95%9C%E5%83%8F%E5%B1%82%E7%BC%93%E5%AD%98%E4%B8%8E-rootfs-%E7%BB%84%E8%A3%85"><span class="nav-number">3.1.</span> <span class="nav-text"> 镜像层缓存与 rootfs 组装</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8D%B7durabledir-image-csi-%E5%92%8C-systeminfo"><span class="nav-number">3.2.</span> <span class="nav-text"> 卷：durableDir、image、CSI 和 systemInfo</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#gvisor-%E4%B8%8E-microvm-%E7%9A%84%E5%B7%AE%E5%BC%82"><span class="nav-number">3.3.</span> <span class="nav-text"> gVisor 与 microVM 的差异</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E6%A1%A3%E5%BF%AB%E7%85%A7"><span class="nav-number">4.</span> <span class="nav-text"> 三档快照</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#microvm%E5%AE%BF%E4%B8%BB%E6%9C%BA-overlay-%E4%B8%8E%E5%86%85%E5%AD%98%E5%BF%AB%E7%85%A7"><span class="nav-number">4.1.</span> <span class="nav-text"> microVM：宿主机 overlay 与内存快照</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#gvisorrunsc-%E7%9A%84-checkpoint-bundle"><span class="nav-number">4.2.</span> <span class="nav-text"> gVisor：runsc 的 checkpoint bundle</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%8A%82%E7%82%B9%E4%B8%8A%E7%9A%84%E5%AD%98%E5%82%A8"><span class="nav-number">5.</span> <span class="nav-text"> 节点上的存储</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E5%BF%AB%E7%85%A7%E5%A6%82%E4%BD%95%E8%90%BD%E7%9B%98"><span class="nav-number">6.</span> <span class="nav-text"> 对象存储：快照如何落盘</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%BF%AB%E7%85%A7%E8%B7%AF%E5%BE%84%E4%B8%8E%E5%BD%92%E5%B1%9E"><span class="nav-number">6.1.</span> <span class="nav-text"> 快照路径与归属</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AF%B9%E8%B1%A1%E4%B8%8E-manifest"><span class="nav-number">6.2.</span> <span class="nav-text"> 对象与 manifest</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%B0%81%E8%83%BD%E8%AE%BF%E9%97%AE%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8"><span class="nav-number">6.3.</span> <span class="nav-text"> 谁能访问对象存储</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8C%82%E8%B5%B7%E4%B8%8E%E6%81%A2%E5%A4%8D%E7%9A%84%E6%95%B0%E6%8D%AE%E6%B5%81"><span class="nav-number">7.</span> <span class="nav-text"> 挂起与恢复的数据流</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#golden-%E5%BF%AB%E7%85%A7"><span class="nav-number">7.1.</span> <span class="nav-text"> golden 快照</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8C%82%E8%B5%B7"><span class="nav-number">7.2.</span> <span class="nav-text"> 挂起</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%81%A2%E5%A4%8D"><span class="nav-number">7.3.</span> <span class="nav-text"> 恢复</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D"><span class="nav-number">8.</span> <span class="nav-text"> 设计取舍</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">9.</span> <span class="nav-text"> 小结</span></a></li></ol></div>
+      </div>
+      <!--/noindex-->
+
+      <div class="site-overview-wrap sidebar-panel">
+        <div class="site-author motion-element" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="fuchencong"
+      src="/fuchencong.github.io/images/logo.jpeg">
+  <p class="site-author-name" itemprop="name">fuchencong</p>
+  <div class="site-description" itemprop="description">Having dreams is what makes life tolerable.</div>
+</div>
+<div class="site-state-wrap motion-element">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+          <a href="/fuchencong.github.io/archives/">
+        
+          <span class="site-state-item-count">331</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+            <a href="/fuchencong.github.io/categories/">
+          
+        <span class="site-state-item-count">14</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+            <a href="/fuchencong.github.io/tags/">
+          
+        <span class="site-state-item-count">39</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author motion-element">
+      <span class="links-of-author-item">
+        <a href="https://github.com/fuchencong" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;fuchencong" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:fuchencong@163.com" title="E-Mail → mailto:fuchencong@163.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+
+
+
+      </div>
+
+    </div>
+  </aside>
+  <div id="sidebar-dimmer"></div>
+
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        
+
+        
+
+<div class="copyright">
+  
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">fuchencong</span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" class="theme-link" rel="noopener" target="_blank">Hexo</a> & <a href="https://muse.theme-next.org/" class="theme-link" rel="noopener" target="_blank">NexT.Muse</a> 强力驱动
+  </div>
+
+        
+
+
+
+
+
+
+
+
+      </div>
+    </footer>
+  </div>
+
+  
+  <script src="/fuchencong.github.io/lib/anime.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.min.js"></script>
+  <script src="/fuchencong.github.io/lib/velocity/velocity.ui.min.js"></script>
+
+<script src="/fuchencong.github.io/js/utils.js"></script>
+
+<script src="/fuchencong.github.io/js/motion.js"></script>
+
+
+<script src="/fuchencong.github.io/js/schemes/muse.js"></script>
+
+
+<script src="/fuchencong.github.io/js/next-boot.js"></script>
+
+
+
+
+  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  
+      
+<link rel="stylesheet" href="//cdn.jsdelivr.net/npm/katex@0/dist/katex.min.css">
+
+
+  
+
+</body>
+</html>
